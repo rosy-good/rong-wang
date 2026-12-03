@@ -1,0 +1,1301 @@
+[
+  {
+    "type": "SINGLE",
+    "stem": "OSI参考模型共有多少层？",
+    "options": [
+      {
+        "key": "A",
+        "text": "4"
+      },
+      {
+        "key": "B",
+        "text": "5"
+      },
+      {
+        "key": "C",
+        "text": "7"
+      },
+      {
+        "key": "D",
+        "text": "8"
+      }
+    ],
+    "correctAnswer": [
+      "C"
+    ],
+    "score": 1,
+    "explanation": "【概述·简单】OSI模型分为七层。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "分组交换的基本传输单位是什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "分组"
+      },
+      {
+        "key": "B",
+        "text": "文件"
+      },
+      {
+        "key": "C",
+        "text": "会话"
+      },
+      {
+        "key": "D",
+        "text": "进程"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【概述·简单】分组交换将数据划分为分组传输。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "长度8000比特的分组在2 Mbps链路上的发送时延是多少？",
+    "options": [
+      {
+        "key": "A",
+        "text": "2ms"
+      },
+      {
+        "key": "B",
+        "text": "4ms"
+      },
+      {
+        "key": "C",
+        "text": "8ms"
+      },
+      {
+        "key": "D",
+        "text": "16ms"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【概述·中等】发送时延等于长度除以速率。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "物理层主要传输什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "比特"
+      },
+      {
+        "key": "B",
+        "text": "帧"
+      },
+      {
+        "key": "C",
+        "text": "报文"
+      },
+      {
+        "key": "D",
+        "text": "数据报"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【物理层·简单】物理层传输比特流。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "信号传播速度为2×10^8 m/s，距离200km，传播时延为多少？",
+    "options": [
+      {
+        "key": "A",
+        "text": "0.1ms"
+      },
+      {
+        "key": "B",
+        "text": "1ms"
+      },
+      {
+        "key": "C",
+        "text": "10ms"
+      },
+      {
+        "key": "D",
+        "text": "100ms"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【物理层·中等】距离除以传播速度为1ms。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "无噪声带宽3000Hz、四电平信号的奈奎斯特极限速率是多少？",
+    "options": [
+      {
+        "key": "A",
+        "text": "3000"
+      },
+      {
+        "key": "B",
+        "text": "6000"
+      },
+      {
+        "key": "C",
+        "text": "12000"
+      },
+      {
+        "key": "D",
+        "text": "24000 bit/s"
+      }
+    ],
+    "correctAnswer": [
+      "C"
+    ],
+    "score": 1,
+    "explanation": "【物理层·困难】2B log2 M=12000 bit/s。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "以太网MAC地址通常为多少位？",
+    "options": [
+      {
+        "key": "A",
+        "text": "32"
+      },
+      {
+        "key": "B",
+        "text": "48"
+      },
+      {
+        "key": "C",
+        "text": "64"
+      },
+      {
+        "key": "D",
+        "text": "128"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【链路层·简单】传统以太网MAC地址为48位。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "交换机通常依据什么转发以太网帧？",
+    "options": [
+      {
+        "key": "A",
+        "text": "目的MAC"
+      },
+      {
+        "key": "B",
+        "text": "源IP"
+      },
+      {
+        "key": "C",
+        "text": "目的端口"
+      },
+      {
+        "key": "D",
+        "text": "TTL"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【链路层·中等】交换机查找目的MAC对应端口。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "CRC主要用于什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "加密"
+      },
+      {
+        "key": "B",
+        "text": "压缩"
+      },
+      {
+        "key": "C",
+        "text": "差错检测"
+      },
+      {
+        "key": "D",
+        "text": "路由"
+      }
+    ],
+    "correctAnswer": [
+      "C"
+    ],
+    "score": 1,
+    "explanation": "【链路层·中等】CRC用于检测传输差错。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "数据1101使用生成多项式1011计算CRC，余数是什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "001"
+      },
+      {
+        "key": "B",
+        "text": "010"
+      },
+      {
+        "key": "C",
+        "text": "011"
+      },
+      {
+        "key": "D",
+        "text": "100"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【链路层·困难】1101000模2除以1011余001。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "IPv4地址长度是多少？",
+    "options": [
+      {
+        "key": "A",
+        "text": "16"
+      },
+      {
+        "key": "B",
+        "text": "32"
+      },
+      {
+        "key": "C",
+        "text": "48"
+      },
+      {
+        "key": "D",
+        "text": "128位"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【网络层·简单】IPv4地址为32位。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "路由器主要依据什么转发IPv4数据报？",
+    "options": [
+      {
+        "key": "A",
+        "text": "目的IP"
+      },
+      {
+        "key": "B",
+        "text": "源MAC"
+      },
+      {
+        "key": "C",
+        "text": "应用名"
+      },
+      {
+        "key": "D",
+        "text": "源端口"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【网络层·简单】依据目的IP查找路由表。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "IPv4的TTL每经过一个普通路由器通常如何变化？",
+    "options": [
+      {
+        "key": "A",
+        "text": "加1"
+      },
+      {
+        "key": "B",
+        "text": "减1"
+      },
+      {
+        "key": "C",
+        "text": "不变"
+      },
+      {
+        "key": "D",
+        "text": "清零"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【网络层·中等】转发时TTL通常减1。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "传统IPv4 /26子网有多少可分配主机地址？",
+    "options": [
+      {
+        "key": "A",
+        "text": "30"
+      },
+      {
+        "key": "B",
+        "text": "62"
+      },
+      {
+        "key": "C",
+        "text": "64"
+      },
+      {
+        "key": "D",
+        "text": "126"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【网络层·中等】64个地址减网络和广播地址。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "目的地址10.1.2.3匹配10.0.0.0/8和10.1.0.0/16，应优先选择哪个？",
+    "options": [
+      {
+        "key": "A",
+        "text": "/8"
+      },
+      {
+        "key": "B",
+        "text": "/16"
+      },
+      {
+        "key": "C",
+        "text": "随机"
+      },
+      {
+        "key": "D",
+        "text": "都不选"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【网络层·困难】最长前缀匹配优先。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "ICMP Echo Request常用于哪项工具？",
+    "options": [
+      {
+        "key": "A",
+        "text": "ping"
+      },
+      {
+        "key": "B",
+        "text": "FTP"
+      },
+      {
+        "key": "C",
+        "text": "SMTP"
+      },
+      {
+        "key": "D",
+        "text": "DHCP"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【网络层·中等】ping通常使用ICMP回显报文。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "TCP建立连接通常需要几次握手？",
+    "options": [
+      {
+        "key": "A",
+        "text": "1"
+      },
+      {
+        "key": "B",
+        "text": "2"
+      },
+      {
+        "key": "C",
+        "text": "3"
+      },
+      {
+        "key": "D",
+        "text": "4"
+      }
+    ],
+    "correctAnswer": [
+      "C"
+    ],
+    "score": 1,
+    "explanation": "【运输层·简单】通常使用三次握手。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "哪个协议提供无连接的数据报服务？",
+    "options": [
+      {
+        "key": "A",
+        "text": "TCP"
+      },
+      {
+        "key": "B",
+        "text": "UDP"
+      },
+      {
+        "key": "C",
+        "text": "HTTP"
+      },
+      {
+        "key": "D",
+        "text": "SSH"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【运输层·简单】UDP是无连接运输协议。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "TCP接收窗口主要用于什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "流量控制"
+      },
+      {
+        "key": "B",
+        "text": "域名解析"
+      },
+      {
+        "key": "C",
+        "text": "加密"
+      },
+      {
+        "key": "D",
+        "text": "路由"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【运输层·中等】限制发送方未确认数据量。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "TCP收到序号1000、长度500字节的连续数据，下一期待序号是多少？",
+    "options": [
+      {
+        "key": "A",
+        "text": "1001"
+      },
+      {
+        "key": "B",
+        "text": "1499"
+      },
+      {
+        "key": "C",
+        "text": "1500"
+      },
+      {
+        "key": "D",
+        "text": "1501"
+      }
+    ],
+    "correctAnswer": [
+      "C"
+    ],
+    "score": 1,
+    "explanation": "【运输层·困难】下一字节序号为1500。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "TCP拥塞窗口主要反映什么限制？",
+    "options": [
+      {
+        "key": "A",
+        "text": "网络拥塞"
+      },
+      {
+        "key": "B",
+        "text": "文件大小"
+      },
+      {
+        "key": "C",
+        "text": "MAC长度"
+      },
+      {
+        "key": "D",
+        "text": "DNS缓存"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【运输层·中等】拥塞窗口限制向网络注入的数据量。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "DNS主要用于什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "域名解析"
+      },
+      {
+        "key": "B",
+        "text": "帧校验"
+      },
+      {
+        "key": "C",
+        "text": "路由选择"
+      },
+      {
+        "key": "D",
+        "text": "比特编码"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【应用层·简单】DNS提供名称解析等服务。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "HTTP默认端口通常是多少？",
+    "options": [
+      {
+        "key": "A",
+        "text": "21"
+      },
+      {
+        "key": "B",
+        "text": "25"
+      },
+      {
+        "key": "C",
+        "text": "80"
+      },
+      {
+        "key": "D",
+        "text": "443"
+      }
+    ],
+    "correctAnswer": [
+      "C"
+    ],
+    "score": 1,
+    "explanation": "【应用层·简单】普通HTTP默认端口80。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "HTTP状态码404表示什么？",
+    "options": [
+      {
+        "key": "A",
+        "text": "成功"
+      },
+      {
+        "key": "B",
+        "text": "未找到资源"
+      },
+      {
+        "key": "C",
+        "text": "重定向"
+      },
+      {
+        "key": "D",
+        "text": "服务器内部错误"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【应用层·中等】404表示未找到目标资源。"
+  },
+  {
+    "type": "SINGLE",
+    "stem": "HTTPS主要通过什么保护HTTP通信？",
+    "options": [
+      {
+        "key": "A",
+        "text": "ARP"
+      },
+      {
+        "key": "B",
+        "text": "TLS"
+      },
+      {
+        "key": "C",
+        "text": "ICMP"
+      },
+      {
+        "key": "D",
+        "text": "DHCP"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【安全·简单】HTTPS使用TLS保护通信。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些属于TCP/IP体系中的层？",
+    "options": [
+      {
+        "key": "A",
+        "text": "应用层"
+      },
+      {
+        "key": "B",
+        "text": "运输层"
+      },
+      {
+        "key": "C",
+        "text": "网络层"
+      },
+      {
+        "key": "D",
+        "text": "编译层"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【概述·简单】前三项属于网络协议体系。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些属于有线传输介质？",
+    "options": [
+      {
+        "key": "A",
+        "text": "双绞线"
+      },
+      {
+        "key": "B",
+        "text": "光纤"
+      },
+      {
+        "key": "C",
+        "text": "同轴电缆"
+      },
+      {
+        "key": "D",
+        "text": "无线电波"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【物理层·中等】无线电波不是有线介质。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些属于数据链路层常见功能？",
+    "options": [
+      {
+        "key": "A",
+        "text": "成帧"
+      },
+      {
+        "key": "B",
+        "text": "差错检测"
+      },
+      {
+        "key": "C",
+        "text": "介质访问控制"
+      },
+      {
+        "key": "D",
+        "text": "域名解析"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【链路层·中等】域名解析属于应用层。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些设备通常具有以太网二层转发功能？",
+    "options": [
+      {
+        "key": "A",
+        "text": "网桥"
+      },
+      {
+        "key": "B",
+        "text": "二层交换机"
+      },
+      {
+        "key": "C",
+        "text": "纯集线器"
+      },
+      {
+        "key": "D",
+        "text": "无源光分路器"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B"
+    ],
+    "score": 2,
+    "explanation": "【链路层·中等】网桥和二层交换机依据MAC转发。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些是IPv4私有地址？",
+    "options": [
+      {
+        "key": "A",
+        "text": "10.1.2.3"
+      },
+      {
+        "key": "B",
+        "text": "172.16.1.1"
+      },
+      {
+        "key": "C",
+        "text": "192.168.1.1"
+      },
+      {
+        "key": "D",
+        "text": "8.8.8.8"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【网络层·简单】前三项属于RFC1918私有范围。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些协议通常用于交换路由信息？",
+    "options": [
+      {
+        "key": "A",
+        "text": "OSPF"
+      },
+      {
+        "key": "B",
+        "text": "RIP"
+      },
+      {
+        "key": "C",
+        "text": "BGP"
+      },
+      {
+        "key": "D",
+        "text": "HTTP"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【网络层·中等】HTTP不是路由协议。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "关于IPv6基本首部，哪些正确？",
+    "options": [
+      {
+        "key": "A",
+        "text": "固定40字节"
+      },
+      {
+        "key": "B",
+        "text": "地址128位"
+      },
+      {
+        "key": "C",
+        "text": "无首部校验和"
+      },
+      {
+        "key": "D",
+        "text": "含IPv4式首部长度字段"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【网络层·困难】IPv6基本首部固定长度且取消首部校验和。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些可能导致IPv4数据报无法到达目的地？",
+    "options": [
+      {
+        "key": "A",
+        "text": "TTL耗尽"
+      },
+      {
+        "key": "B",
+        "text": "无可用路由"
+      },
+      {
+        "key": "C",
+        "text": "链路故障"
+      },
+      {
+        "key": "D",
+        "text": "目的地址合法就必然到达"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【网络层·中等】前三项均可能造成丢包。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些属于TCP提供的能力？",
+    "options": [
+      {
+        "key": "A",
+        "text": "可靠字节流"
+      },
+      {
+        "key": "B",
+        "text": "按序交付"
+      },
+      {
+        "key": "C",
+        "text": "流量控制"
+      },
+      {
+        "key": "D",
+        "text": "保留应用报文边界"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【运输层·简单】TCP不保留应用报文边界。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些字段存在于UDP首部？",
+    "options": [
+      {
+        "key": "A",
+        "text": "源端口"
+      },
+      {
+        "key": "B",
+        "text": "目的端口"
+      },
+      {
+        "key": "C",
+        "text": "长度"
+      },
+      {
+        "key": "D",
+        "text": "序列号"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【运输层·中等】UDP没有TCP式序列号。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些机制可用于TCP可靠传输？",
+    "options": [
+      {
+        "key": "A",
+        "text": "确认"
+      },
+      {
+        "key": "B",
+        "text": "重传"
+      },
+      {
+        "key": "C",
+        "text": "序号"
+      },
+      {
+        "key": "D",
+        "text": "DNS递归查询"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【运输层·困难】DNS查询不属于TCP可靠机制。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些属于应用层协议？",
+    "options": [
+      {
+        "key": "A",
+        "text": "HTTP"
+      },
+      {
+        "key": "B",
+        "text": "DNS"
+      },
+      {
+        "key": "C",
+        "text": "SMTP"
+      },
+      {
+        "key": "D",
+        "text": "IP"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【应用层·简单】IP属于网络层。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些是常见HTTP请求方法？",
+    "options": [
+      {
+        "key": "A",
+        "text": "GET"
+      },
+      {
+        "key": "B",
+        "text": "POST"
+      },
+      {
+        "key": "C",
+        "text": "PUT"
+      },
+      {
+        "key": "D",
+        "text": "ARP"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【应用层·中等】ARP不是HTTP方法。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "哪些属于DNS资源记录类型？",
+    "options": [
+      {
+        "key": "A",
+        "text": "A"
+      },
+      {
+        "key": "B",
+        "text": "AAAA"
+      },
+      {
+        "key": "C",
+        "text": "MX"
+      },
+      {
+        "key": "D",
+        "text": "TCP"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【应用层·中等】TCP不是DNS资源记录类型。"
+  },
+  {
+    "type": "MULTIPLE",
+    "stem": "TLS正常配置时可提供哪些保护？",
+    "options": [
+      {
+        "key": "A",
+        "text": "机密性"
+      },
+      {
+        "key": "B",
+        "text": "完整性"
+      },
+      {
+        "key": "C",
+        "text": "服务器身份认证"
+      },
+      {
+        "key": "D",
+        "text": "保证服务器永不宕机"
+      }
+    ],
+    "correctAnswer": [
+      "A",
+      "B",
+      "C"
+    ],
+    "score": 2,
+    "explanation": "【安全·中等】TLS不保证服务可用性。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "发送时延与分组长度有关。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【概述·简单】发送时延为长度除以链路速率。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "提高链路发送速率一定会提高信号在介质中的传播速度。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【物理层·简单】传播速度主要由介质决定。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "二层交换机通常通过收到帧的源MAC地址学习转发表。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【链路层·中等】交换机学习源MAC与入端口的关系。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "CRC能够保证检测所有可能的错误模式。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【链路层·中等】某些错误模式可能无法被检测。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "IPv6地址长度为128位。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【网络层·简单】IPv6使用128位地址。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "IPv6普通中间路由器可以像IPv4路由器一样主动分片。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【网络层·困难】IPv6分片由源节点完成。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "UDP自身保证所有数据报按序到达。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【运输层·简单】UDP不保证可靠性和顺序。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "TCP发送方可发送的未确认数据量通常同时受拥塞窗口和接收窗口约束。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【运输层·困难】两类窗口共同限制发送。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "DNS只能使用UDP，不能使用TCP。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "B"
+    ],
+    "score": 1,
+    "explanation": "【应用层·简单】DNS也可以使用TCP。"
+  },
+  {
+    "type": "JUDGMENT",
+    "stem": "仅使用HTTPS不能保证网站业务内容一定可信。",
+    "options": [
+      {
+        "key": "A",
+        "text": "正确"
+      },
+      {
+        "key": "B",
+        "text": "错误"
+      }
+    ],
+    "correctAnswer": [
+      "A"
+    ],
+    "score": 1,
+    "explanation": "【安全·简单】TLS保护通信而非保证业务内容真实。"
+  }
+]
