@@ -26,4 +26,4 @@ cd backend
 mvn spring-boot:run
 ```
 
-当前后端默认不连接数据库，以便先验证工程启动。启用 MySQL 前，应确定本地配置方式并移除 `application.yml` 中对应的自动配置排除项。不要提交真实数据库密码。
+后端已配置 MySQL 数据源，连接信息通过环境变量 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 提供，或写入已 gitignore 的 `config/application-local.properties`（不要把真实密码提交进仓库）。MySQL 集成测试需先建立隔离库并把 `COURSE_TEST_DB_URL` 指向它，否则相关用例会跳过。
