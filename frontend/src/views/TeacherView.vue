@@ -24,6 +24,13 @@ const questionForm = reactive({ type: 'SINGLE', stem: '', options: [{ key: 'A', 
 const taskForm = reactive({ title: '', description: '', deadlineAt: '' })
 const selected = ref<{ questionId: string; taskQuestionId?: string; content?: unknown; stem: string }[]>([])
 const snapshotDialog = ref(false), snapshotIndex = ref(-1)
+// 发布前预览：始终展示服务端已保存的草稿内容，保证预览与实际发布内容一致。
+const previewDialog = ref(false), previewTask = ref<TeacherTask | null>(null)
+// dirty 标记当前草稿是否有未保存修改；hydrating 用于屏蔽加载/回填期间的写入。
+// flush: 'sync' 必须保留：默认的 'pre' 会在回填同步代码结束后才排队执行回调，
+// 那时 hydrating 已复位，回填本身会被误判为用户修改。
+const dirty = ref(false), hydrating = ref(false)
+watch([taskForm, selected], () => { if (!hydrating.value) dirty.value = true }, { deep: true, flush: 'sync' })
 const importText = ref(''), importWarnings = ref<string[]>([]), importRows = ref<{ key: string; question: ImportQuestion | null; errors: string[] }[]>([])
 const previewing = ref(false)
 const aiForm = reactive({ topic: '', type: 'SINGLE', count: 5, difficulty: '', score: '' })
@@ -86,17 +93,20 @@ async function load() {
       tasks.value = p.items; total.value = p.total
     }
     if (props.mode === 'task-edit') {
-      if (taskId) {
-        const t = await api<TeacherTask>('GET', `/teacher/tasks/${taskId}`)
-        if (request !== requestNumber) return
-        task.value = t
-        Object.assign(taskForm, { title: t.title, description: t.description || '', deadlineAt: datetimeLocal(t.deadlineAt) })
-        selected.value = t.questions.map(q => ({ questionId: q.questionId, taskQuestionId: q.taskQuestionId, stem: q.stem }))
-      } else {
-        if (request !== requestNumber) return
-        task.value = null; selected.value = []
-        Object.assign(taskForm, { title: '', description: '', deadlineAt: '' })
-      }
+      hydrating.value = true
+      try {
+        if (taskId) {
+          const t = await api<TeacherTask>('GET', `/teacher/tasks/${taskId}`)
+          if (request !== requestNumber) return
+          task.value = t
+          Object.assign(taskForm, { title: t.title, description: t.description || '', deadlineAt: datetimeLocal(t.deadlineAt) })
+          selected.value = t.questions.map(q => ({ questionId: q.questionId, taskQuestionId: q.taskQuestionId, stem: q.stem }))
+        } else {
+          if (request !== requestNumber) return
+          task.value = null; selected.value = []
+          Object.assign(taskForm, { title: '', description: '', deadlineAt: '' })
+        }
+      } finally { hydrating.value = false; if (request === requestNumber) dirty.value = false }
       const cid = task.value?.courseId || id
       const b = await api<Page<Question>>('GET', `/teacher/courses/${cid}/questions`, undefined, { params: { size: 100 } })
       if (request !== requestNumber) return
@@ -230,8 +240,8 @@ async function saveQuestion() {
   } catch (e) { ElMessage.error(errorMessage(e)) } finally { saving.value = false }
 }
 async function saveTask() {
-  if (!taskForm.title.trim()) return ElMessage.warning('请输入任务名称')
-  if (!taskForm.deadlineAt) return ElMessage.warning('请选择截止时间')
+  if (!taskForm.title.trim()) { ElMessage.warning('请输入任务名称'); return false }
+  if (!taskForm.deadlineAt) { ElMessage.warning('请选择截止时间'); return false }
   const body = { title: taskForm.title.trim(), description: taskForm.description, deadlineAt: new Date(taskForm.deadlineAt).toISOString() }
   saving.value = true
   try {
@@ -244,12 +254,36 @@ async function saveTask() {
       if (selected.value.length) task.value = await api<TeacherTask>('PUT', `/teacher/tasks/${task.value.id}/questions`, { questions: selected.value.map(s => ({ questionId: s.questionId, content: s.content })) })
       ElMessage.success('草稿已创建'); await router.replace(`/teacher/tasks/${task.value.id}/edit`)
     }
-  } catch (e) { ElMessage.error(errorMessage(e)) } finally { saving.value = false }
+    dirty.value = false
+    return true
+  } catch (e) { ElMessage.error(errorMessage(e)); return false }
+  finally { saving.value = false }
 }
 async function publish() {
   if (!task.value) return ElMessage.warning('请先保存草稿')
+  if (dirty.value) return ElMessage.warning('有未保存的修改，请先保存草稿再发布')
   try { await ElMessageBox.confirm('发布后题目、答案、分值、解析及截止时间完全锁定，也不能撤回。请确认已保存并核对。', '发布任务', { type: 'warning' }); await api('POST', `/teacher/tasks/${task.value.id}/publish`); ElMessage.success('任务已发布'); await router.push(`/teacher/tasks/${task.value.id}`) }
   catch (e) { if (e !== 'cancel') ElMessage.error(errorMessage(e)) }
+}
+// 发布前预览：有未保存修改时先保存草稿，再重新读取服务端草稿，确保预览内容与发布内容一致。
+async function openPreview() {
+  if (!task.value) return ElMessage.warning('请先保存草稿')
+  if (dirty.value) {
+    try { await ElMessageBox.confirm('当前有未保存的修改，预览前会先保存草稿。是否继续？', '保存并预览', { type: 'warning' }) }
+    catch { return }
+    if (!await saveTask() || !task.value) return
+  }
+  saving.value = true
+  try {
+    previewTask.value = await api<TeacherTask>('GET', `/teacher/tasks/${task.value.id}`)
+    previewDialog.value = true
+  } catch (e) { ElMessage.error(errorMessage(e)) } finally { saving.value = false }
+}
+async function publishFromPreview() {
+  if (!previewTask.value) return
+  saving.value = true
+  try { await api('POST', `/teacher/tasks/${previewTask.value.id}/publish`); previewDialog.value = false; ElMessage.success('任务已发布'); await router.push(`/teacher/tasks/${previewTask.value.id}`) }
+  catch (e) { ElMessage.error(errorMessage(e)) } finally { saving.value = false }
 }
 async function copyTask() {
   if (!task.value) return
@@ -426,12 +460,37 @@ async function focusAiPanel() {
       </div>
     </section>
     <section v-if="mode === 'tasks'" class="panel"><el-table :data="tasks" class="table"><el-table-column prop="title" label="任务名称" min-width="210" /><el-table-column label="状态" width="100"><template #default="scope"><el-tag :type="scope.row.status === 'PUBLISHED' ? 'success' : 'info'">{{ scope.row.status === 'PUBLISHED' ? '已发布' : '草稿' }}</el-tag></template></el-table-column><el-table-column label="截止时间" min-width="160"><template #default="scope">{{ formatTime(scope.row.deadlineAt) }}</template></el-table-column><el-table-column label="操作" min-width="170"><template #default="scope"><el-button link type="primary" @click="router.push(scope.row.status === 'DRAFT' ? `/teacher/tasks/${scope.row.id}/edit` : `/teacher/tasks/${scope.row.id}`)">{{ scope.row.status === 'DRAFT' ? '编辑草稿' : '查看任务' }}</el-button><el-button v-if="scope.row.status === 'PUBLISHED'" link @click="router.push(`/teacher/tasks/${scope.row.id}/results`)">成绩</el-button></template></el-table-column></el-table><el-empty v-if="!tasks.length && !busy" description="还没有练习任务" :image-size="70" /></section>
-    <section v-if="mode === 'task-edit'" class="stack"><div class="panel form-panel"><h2>任务信息</h2><el-form label-position="top" @submit.prevent="saveTask"><el-form-item label="任务名称"><el-input v-model="taskForm.title" maxlength="100" /></el-form-item><el-form-item label="任务说明"><el-input v-model="taskForm.description" type="textarea" :rows="3" /></el-form-item><el-form-item label="截止时间"><el-input v-model="taskForm.deadlineAt" type="datetime-local" /></el-form-item><el-button type="primary" native-type="submit" :loading="saving">保存草稿</el-button><el-button v-if="task" @click="publish">发布任务</el-button></el-form></div><div class="panel"><h2>已选题目（{{ selected.length }}）</h2><p class="muted">选题和顺序保存到独立任务副本；发布后完全锁定。修改列表后请点击“保存草稿”。</p><div v-for="(s, i) in selected" :key="s.questionId" class="list-row"><span>{{ i + 1 }}. {{ s.stem }}</span><div class="row"><el-button size="small" @click="moveSelection(i, -1)">上移</el-button><el-button size="small" @click="moveSelection(i, 1)">下移</el-button><el-button size="small" @click="editSnapshot(i)">编辑副本</el-button><el-button size="small" type="danger" text @click="selected.splice(i, 1)">移除</el-button></div></div></div><div class="panel"><h2>从本课程题库选题</h2><div v-for="q in bank" :key="q.id" class="list-row"><span>{{ questionType(q.type) }} · {{ q.stem }} · {{ q.score }} 分</span><el-button :disabled="selected.some(s => s.questionId === q.id)" @click="addSelection(q.id)">加入</el-button></div><el-empty v-if="!bank.length" description="本课程题库暂无题目" :image-size="70" /></div></section>
+    <section v-if="mode === 'task-edit'" class="stack"><div class="panel form-panel"><h2>任务信息</h2><el-form label-position="top" @submit.prevent="saveTask"><el-form-item label="任务名称"><el-input v-model="taskForm.title" maxlength="100" /></el-form-item><el-form-item label="任务说明"><el-input v-model="taskForm.description" type="textarea" :rows="3" /></el-form-item><el-form-item label="截止时间"><el-input v-model="taskForm.deadlineAt" type="datetime-local" /></el-form-item><el-button type="primary" native-type="submit" :loading="saving">保存草稿</el-button><el-button v-if="task" @click="openPreview">发布前预览</el-button><el-button v-if="task" @click="publish">发布任务</el-button><span v-if="task && dirty" class="muted">有未保存的修改</span></el-form></div><div class="panel"><h2>已选题目（{{ selected.length }}）</h2><p class="muted">选题和顺序保存到独立任务副本；发布后完全锁定。修改列表后请点击“保存草稿”。</p><div v-for="(s, i) in selected" :key="s.questionId" class="list-row"><span>{{ i + 1 }}. {{ s.stem }}</span><div class="row"><el-button size="small" @click="moveSelection(i, -1)">上移</el-button><el-button size="small" @click="moveSelection(i, 1)">下移</el-button><el-button size="small" @click="editSnapshot(i)">编辑副本</el-button><el-button size="small" type="danger" text @click="selected.splice(i, 1)">移除</el-button></div></div></div><div class="panel"><h2>从本课程题库选题</h2><div v-for="q in bank" :key="q.id" class="list-row"><span>{{ questionType(q.type) }} · {{ q.stem }} · {{ q.score }} 分</span><el-button :disabled="selected.some(s => s.questionId === q.id)" @click="addSelection(q.id)">加入</el-button></div><el-empty v-if="!bank.length" description="本课程题库暂无题目" :image-size="70" /></div></section>
     <section v-if="mode === 'task' && task" class="stack"><div class="panel"><div class="row between"><div><el-tag type="success">已发布 · 只读</el-tag><h2>{{ task.title }}</h2></div><div><el-button @click="copyTask">复制为新草稿</el-button><el-button type="primary" @click="router.push(`/teacher/tasks/${task.id}/results`)">查看成绩</el-button></div></div><p>{{ task.description }}</p><p class="muted">截止：{{ formatTime(task.deadlineAt) }}　总分：{{ task.totalScore }}</p></div><div v-for="q in task.questions" :key="q.taskQuestionId" class="panel"><h3>{{ q.position }}. {{ q.stem }} <small>（{{ questionType(q.type) }} · {{ q.score }} 分）</small></h3><p v-for="o in q.options" :key="o.key" class="option-line">{{ o.key }}. {{ o.text }}</p><p>标准答案：{{ q.correctAnswer.join('、') }}</p><p class="muted">解析：{{ q.explanation || '暂无解析' }}</p></div></section>
     <section v-if="mode === 'results' && task" class="stack"><div class="panel"><div class="row between"><div><p class="eyebrow">TASK OVERVIEW</p><h2>{{ task.title }}</h2></div><el-tag type="success">已发布</el-tag></div><p class="muted">每位学生按历史最高分计入统计；并列最高分取最后一次获得最高分的答卷。</p><div class="info-grid"><span>题目数量<strong>{{ task.questions.length }}</strong></span><span>任务总分<strong>{{ task.totalScore }}</strong></span><span>截止时间<strong>{{ formatTime(task.deadlineAt) }}</strong></span></div></div><div v-if="stats" class="metric-grid"><div class="metric"><span class="metric-label">提交率</span><strong><CountUp :value="stats.submissionRate == null ? '暂无数据' : `${stats.submissionRate}%`" /></strong><small>{{ stats.submittedStudentCount }} / {{ stats.memberCount }} 位成员</small><div class="metric-bar"><span :style="{ width: `${stats.submissionRate ?? 0}%` }"></span></div></div><div class="metric"><span class="metric-label">班级平均分</span><strong><CountUp :value="stats.averageScore ?? '暂无数据'" /></strong><small>未提交学生不参与</small><div class="metric-bar"><span :style="{ width: `${Number(task.totalScore) > 0 && stats.averageScore != null ? Math.min(100, (Number(stats.averageScore) / Number(task.totalScore)) * 100) : 0}%` }"></span></div></div><div class="metric"><span class="metric-label">班级正确率</span><strong><CountUp :value="stats.accuracy == null ? '暂无数据' : `${stats.accuracy}%`" /></strong><small>{{ stats.correctQuestionCount }} 道答对</small><div class="metric-bar"><span :style="{ width: `${stats.accuracy ?? 0}%` }"></span></div></div></div><div class="panel"><h2>学生提交情况</h2><el-table :data="statuses"><el-table-column prop="displayName" label="学生" /><el-table-column prop="submissionCount" label="提交次数" /><el-table-column label="最高分"><template #default="scope">{{ scope.row.bestScore ?? '未提交' }}</template></el-table-column><el-table-column label="代表答卷"><template #default="scope"><el-button v-if="scope.row.representativeSubmissionId" link type="primary" @click="router.push(`/teacher/submissions/${scope.row.representativeSubmissionId}`)">查看</el-button><span v-else>—</span></template></el-table-column></el-table></div><div class="panel"><h2>成绩分布</h2><p class="muted">按每位学生的最高分统计（横轴为分数区间，纵轴为人数）；未提交学生不计入。</p><BarChart v-if="scoreDistribution.length" :items="scoreDistribution" unit="" :rotate-labels="true" /><el-empty v-else description="暂无学生提交，暂无成绩分布" :image-size="70" /></div><div class="panel"><h2>全部提交历史</h2><el-table :data="submissions"><el-table-column prop="studentId" label="学生 ID" /><el-table-column prop="attemptNo" label="次数" /><el-table-column prop="totalScore" label="得分" /><el-table-column label="提交时间"><template #default="scope">{{ formatTime(scope.row.submittedAt) }}</template></el-table-column><el-table-column label="答卷"><template #default="scope"><el-button link type="primary" @click="router.push(`/teacher/submissions/${scope.row.id}`)">查看</el-button></template></el-table-column></el-table></div><div v-if="stats" class="panel"><h2>逐题正确率</h2><p class="muted">按本任务已提交答卷统计每道题的正确率；图表下方显示题干，悬停可查看完整题干。</p><BarChart v-if="questionAccItems.length" :items="questionAccItems" :max="100" /><el-empty v-if="!stats.questionStatistics.length" description="暂无逐题数据" :image-size="70" /></div></section>
     <section v-if="mode === 'submission' && submission" class="stack"><div class="panel"><h2>第 {{ submission.attemptNo }} 次提交 · {{ submission.totalScore }} 分</h2><p>最高分 {{ submission.bestScore }} <el-tag v-if="submission.representativeSubmissionId === submission.id" type="success">统计代表答卷</el-tag></p><p class="muted">收到时间：{{ formatTime(submission.receivedAt) }}</p></div><div v-for="a in submission.answers" :key="a.taskQuestionId" class="panel"><h3>{{ task?.questions.find(q => q.taskQuestionId === a.taskQuestionId)?.stem }}</h3><p>学生作答：{{ a.selectedOptions.join('、') || '未作答' }}</p><p>标准答案：{{ a.correctAnswer.join('、') }} · {{ a.correct ? '正确' : '错误' }} · 得分 {{ a.earnedScore }}</p><p class="muted">解析：{{ a.explanation || '暂无解析' }}</p></div></section>
 
     <el-dialog v-model="courseDialog" :title="course ? '编辑课程' : '创建课程'" width="min(520px, 95vw)"><el-form label-position="top"><el-form-item label="课程名称"><el-input v-model="courseForm.name" maxlength="100" /></el-form-item><el-form-item label="课程介绍"><el-input v-model="courseForm.description" type="textarea" :rows="4" /></el-form-item></el-form><template #footer><el-button @click="courseDialog = false">取消</el-button><el-button type="primary" :loading="saving" @click="course ? updateCourse() : createCourse()">保存</el-button></template></el-dialog>
     <el-dialog v-model="snapshotDialog" title="编辑本任务题目副本" width="min(680px, 96vw)"><p class="muted">这里的修改仅作用于当前草稿副本，不改变题库原题。</p><el-form label-position="top"><el-form-item label="题干"><el-input v-model="questionForm.stem" type="textarea" /></el-form-item><div v-for="o in questionForm.options" :key="o.key" class="option-edit"><el-checkbox :model-value="questionForm.correctAnswer.includes(o.key)" @change="toggleAnswer(o.key)">{{ o.key }} · 正确</el-checkbox><el-input v-model="o.text" /></div><el-form-item label="分值"><el-input v-model="questionForm.score" /></el-form-item><el-form-item label="解析"><el-input v-model="questionForm.explanation" type="textarea" /></el-form-item></el-form><template #footer><el-button @click="snapshotDialog = false">取消</el-button><el-button type="primary" @click="saveSnapshot">保存到待提交草稿</el-button></template></el-dialog>
+    <el-dialog v-model="previewDialog" title="发布前预览" width="min(860px, 96vw)">
+      <div v-if="previewTask" class="stack">
+        <el-alert v-if="!previewTask.questions.length" type="warning" :closable="false" title="当前任务未选择题目，发布前至少需要一道题。" />
+        <p class="muted">以下内容为已保存到服务端的草稿，发布后题目、答案、分值、解析及截止时间完全锁定。</p>
+        <div class="panel">
+          <h2>{{ previewTask.title }}</h2>
+          <p class="muted">{{ previewTask.description || '暂无任务说明' }}</p>
+          <div class="info-grid">
+            <span>题目数量<strong>{{ previewTask.questions.length }}</strong></span>
+            <span>任务总分<strong>{{ previewTask.totalScore }}</strong></span>
+            <span>截止时间<strong>{{ formatTime(previewTask.deadlineAt) }}</strong></span>
+          </div>
+        </div>
+        <div v-for="q in previewTask.questions" :key="q.taskQuestionId" class="panel">
+          <h3>{{ q.position }}. {{ q.stem }} <small>（{{ questionType(q.type) }} · {{ q.score }} 分）</small></h3>
+          <p v-for="o in q.options" :key="o.key" class="option-line">{{ o.key }}. {{ o.text }}</p>
+          <p>标准答案：{{ q.correctAnswer.join('、') }}</p>
+          <p class="muted">解析：{{ q.explanation || '暂无解析' }}</p>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="previewDialog = false">返回修改</el-button>
+        <el-button type="primary" :disabled="!previewTask?.questions.length" :loading="saving" @click="publishFromPreview">确认发布</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
