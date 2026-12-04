@@ -9,53 +9,49 @@ import com.rongwang.common.api.PageResponse;
 import com.rongwang.common.exception.ApiException;
 import com.rongwang.course.service.CourseService;
 import com.rongwang.submission.dto.SubmissionDtos.*;
+import com.rongwang.submission.mapper.SubmissionMapper;
+import com.rongwang.submission.model.Submission;
+import com.rongwang.submission.model.SubmissionAnswerRow;
+import com.rongwang.submission.model.SubmissionSummaryRow;
 import com.rongwang.task.mapper.TaskMapper;
 import com.rongwang.task.model.Task;
 import com.rongwang.task.model.TaskQuestion;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.sql.*;
 import java.time.*;
 import java.util.*;
 
 @Service
 public class SubmissionService {
     private static final ZoneId ZONE=ZoneId.of("Asia/Shanghai");
-    private final JdbcTemplate db;
+    private final SubmissionMapper submissions;
     private final TaskMapper tasks;
     private final CourseService courses;
     private final ObjectMapper json;
     private final AnswerGrader grader;
-    public SubmissionService(JdbcTemplate db,TaskMapper tasks,CourseService courses,ObjectMapper json,AnswerGrader grader) {
-        this.db=db; this.tasks=tasks; this.courses=courses; this.json=json; this.grader=grader;
+    public SubmissionService(SubmissionMapper submissions,TaskMapper tasks,CourseService courses,ObjectMapper json,AnswerGrader grader) {
+        this.submissions=submissions; this.tasks=tasks; this.courses=courses; this.json=json; this.grader=grader;
     }
 
     @Transactional
     public SubmitOutcome submit(LoginUser user,long taskId,String key,SubmitRequest body,LocalDateTime receivedAt) {
         requireStudent(user);
         // 在首次数据库一致性读之前串行化同一学生的提交，避免 REPEATABLE READ 旧视图。
-        db.queryForObject("SELECT id FROM rw_user WHERE id=? FOR UPDATE",Long.class,user.id());
+        submissions.lockUser(user.id());
         Task task=tasks.selectById(taskId);
         if(task==null || !"PUBLISHED".equals(task.getStatus())) throw notFound();
         courses.studentDetail(user,task.getCourseId());
         if(key==null || key.isBlank() || key.length()>100) throw invalid("Idempotency-Key 必须为 1 到 100 字符");
         String hash=hash(taskId,body);
         // 已验证当前任务与成员权限后，查找成功幂等请求。
-        List<Map<String,Object>> old=db.queryForList(
-                "SELECT id,task_id,request_hash FROM rw_submission WHERE student_id=? AND idempotency_key=?",
-                user.id(),key);
-        if(!old.isEmpty()) {
-            Map<String,Object> row=old.get(0);
-            if(((Number)row.get("task_id")).longValue()!=taskId || !hash.equals(row.get("request_hash")))
-                throw conflict();
-            return new SubmitOutcome(result(((Number)row.get("id")).longValue()),false);
+        Submission old=submissions.findByIdempotency(user.id(),key);
+        if(old!=null) {
+            if(old.getTaskId()!=taskId || !hash.equals(old.getRequestHash())) throw conflict();
+            return new SubmitOutcome(result(old.getId()),false);
         }
         if(task.getDeadlineAt()==null || !receivedAt.isBefore(task.getDeadlineAt()))
             throw new ApiException(HttpStatus.CONFLICT,"TASK_EXPIRED","任务已截止，不能新提交");
@@ -80,69 +76,39 @@ public class SubmissionService {
             total=total.add(grade.earned());
             if(grade.correct()) correctCount++;
         }
-        Integer next=db.queryForObject(
-                "SELECT COALESCE(MAX(attempt_no),0)+1 FROM rw_submission WHERE task_id=? AND student_id=?",
-                Integer.class,taskId,user.id());
-        KeyHolder holder=new GeneratedKeyHolder();
-        BigDecimal finalTotal=total;
-        int finalCorrectCount=correctCount;
-        db.update(connection->{
-            PreparedStatement ps=connection.prepareStatement("""
-                INSERT INTO rw_submission(task_id,student_id,received_at,attempt_no,total_score,
-                correct_count,question_count,idempotency_key,request_hash) VALUES (?,?,?,?,?,?,?,?,?)
-                """,Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1,taskId); ps.setLong(2,user.id()); ps.setTimestamp(3,Timestamp.valueOf(receivedAt));
-            ps.setInt(4,next); ps.setBigDecimal(5,finalTotal); ps.setInt(6,finalCorrectCount);
-            ps.setInt(7,questions.size()); ps.setString(8,key); ps.setString(9,hash); return ps;
-        },holder);
-        long submissionId=Objects.requireNonNull(holder.getKey()).longValue();
+        Integer next=submissions.nextAttempt(taskId,user.id());
+        Submission submission=new Submission();
+        submission.setTaskId(taskId); submission.setStudentId(user.id()); submission.setReceivedAt(receivedAt);
+        submission.setAttemptNo(next); submission.setTotalScore(total); submission.setCorrectCount(correctCount);
+        submission.setQuestionCount(questions.size()); submission.setIdempotencyKey(key); submission.setRequestHash(hash);
+        submissions.insertSubmission(submission);
+        long submissionId=Objects.requireNonNull(submission.getId());
         for(Judged answer:judged) {
             TaskQuestion q=answer.question();
-            db.update("""
-                INSERT INTO rw_submission_answer(submission_id,task_question_id,answer_json,is_correct,earned_score)
-                VALUES (?,?,?,?,?)
-                """,submissionId,q.getId(),write(answer.selected()),answer.correct(),answer.earned());
-            if(!answer.correct()) db.update("""
-                INSERT INTO rw_mistake(student_id,question_id,last_wrong_task_question_id,
-                wrong_count,last_wrong_at,mastery_status) VALUES (?,?,?,1,?,'UNMASTERED')
-                ON DUPLICATE KEY UPDATE wrong_count=wrong_count+1,
-                last_wrong_task_question_id=IF(VALUES(last_wrong_at)>=last_wrong_at,
-                    VALUES(last_wrong_task_question_id),last_wrong_task_question_id),
-                last_wrong_at=GREATEST(last_wrong_at,VALUES(last_wrong_at)),
-                mastery_status='UNMASTERED',mastered_at=NULL
-                """,user.id(),q.getQuestionId(),q.getId(),Timestamp.valueOf(receivedAt));
+            submissions.insertAnswer(submissionId,q.getId(),write(answer.selected()),answer.correct(),answer.earned());
+            if(!answer.correct()) submissions.upsertMistake(user.id(),q.getQuestionId(),q.getId(),receivedAt);
         }
         return new SubmitOutcome(result(submissionId),true);
     }
 
     public SubmissionResult studentDetail(LoginUser user,long id) {
         requireStudent(user);
-        Map<String,Object> row=header(id);
-        if(((Number)row.get("student_id")).longValue()!=user.id()) throw notFound();
+        Submission header=header(id);
+        if(header.getStudentId()!=user.id()) throw notFound();
         return result(id);
     }
     public SubmissionResult teacherDetail(LoginUser user,long id) {
-        Map<String,Object> row=header(id);
-        Task task=tasks.selectById(((Number)row.get("task_id")).longValue());
+        Submission header=header(id);
+        Task task=tasks.selectById(header.getTaskId());
         courses.teacherDetail(user,task.getCourseId());
         return result(id);
     }
     public PageResponse<SubmissionSummary> studentHistory(LoginUser user,Long courseId,Long taskId,int page,int size) {
         requireStudent(user);
         long offset=offset(page,size);
-        // 可选条件按需拼接：仅在参数非空时追加 AND 子句，避免 (? IS NULL OR ...) 让 course_id 与
-        // task_id 索引失效。拼接内容只有固定 SQL 片段，真实值一律经占位符参数绑定。
-        StringBuilder where=new StringBuilder(
-                " FROM rw_submission s JOIN rw_task t ON t.id=s.task_id WHERE s.student_id=?");
-        List<Object> args=new ArrayList<>();
-        args.add(user.id());
-        if(courseId!=null) { where.append(" AND t.course_id=?"); args.add(courseId); }
-        if(taskId!=null) { where.append(" AND s.task_id=?"); args.add(taskId); }
-        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,args.toArray());
-        List<Object> pageArgs=new ArrayList<>(args);
-        pageArgs.add(size); pageArgs.add(offset);
-        List<SubmissionSummary> rows=db.query("SELECT s.*, t.title AS task_title "+where+
-                " ORDER BY s.id DESC LIMIT ? OFFSET ?",(rs,n)->summary(rs),pageArgs.toArray());
+        long count=submissions.countStudentHistory(user.id(),courseId,taskId);
+        List<SubmissionSummary> rows=submissions.studentHistory(user.id(),courseId,taskId,size,offset).stream()
+                .map(SubmissionService::summary).toList();
         return new PageResponse<>(rows,count);
     }
     public PageResponse<SubmissionSummary> teacherHistory(LoginUser user,long taskId,int page,int size) {
@@ -150,48 +116,41 @@ public class SubmissionService {
         if(task==null) throw notFound();
         courses.teacherDetail(user,task.getCourseId());
         long offset=offset(page,size);
-        long count=db.queryForObject("SELECT COUNT(*) FROM rw_submission WHERE task_id=?",Long.class,taskId);
-        List<SubmissionSummary> rows=db.query("""
-            SELECT s.*, t.title AS task_title FROM rw_submission s
-            JOIN rw_task t ON t.id=s.task_id
-            WHERE s.task_id=? ORDER BY s.id DESC LIMIT ? OFFSET ?
-            """,(rs,n)->summary(rs),taskId,size,offset);
+        long count=submissions.countTaskHistory(taskId);
+        List<SubmissionSummary> rows=submissions.taskHistory(taskId,size,offset).stream()
+                .map(SubmissionService::summary).toList();
         return new PageResponse<>(rows,count);
     }
-    private SubmissionSummary summary(ResultSet rs) throws SQLException {
-        return new SubmissionSummary(Long.toString(rs.getLong("id")),Long.toString(rs.getLong("task_id")),
-                Long.toString(rs.getLong("student_id")),rs.getInt("attempt_no"),
-                rs.getTimestamp("submitted_at").toLocalDateTime().atZone(ZONE).toOffsetDateTime().toString(),
-                rs.getBigDecimal("total_score").toPlainString(),rs.getInt("correct_count"),rs.getInt("question_count"),
-                rs.getString("task_title"));
+    private static SubmissionSummary summary(SubmissionSummaryRow row) {
+        return new SubmissionSummary(row.getId().toString(),row.getTaskId().toString(),
+                row.getStudentId().toString(),row.getAttemptNo(),
+                row.getSubmittedAt().atZone(ZONE).toOffsetDateTime().toString(),
+                row.getTotalScore().toPlainString(),row.getCorrectCount(),row.getQuestionCount(),
+                row.getTaskTitle());
     }
     private SubmissionResult result(long id) {
-        Map<String,Object> row=header(id);
-        long taskId=((Number)row.get("task_id")).longValue();
-        long studentId=((Number)row.get("student_id")).longValue();
+        Submission header=header(id);
+        long taskId=header.getTaskId();
+        long studentId=header.getStudentId();
         Long representative=tasks.representative(taskId,studentId);
         BigDecimal best=representative==null?null:tasks.submissionScore(representative);
-        List<AnswerResult> answers=db.query("""
-            SELECT a.*,q.question_id,q.correct_answer_json,q.explanation FROM rw_submission_answer a
-            JOIN rw_task_question q ON q.id=a.task_question_id
-            WHERE a.submission_id=? ORDER BY q.position
-            """,(rs,n)->new AnswerResult(Long.toString(rs.getLong("task_question_id")),
-                Long.toString(rs.getLong("question_id")),
-                read(rs.getString("answer_json"),new TypeReference<List<String>>(){}),
-                rs.getBoolean("is_correct"),rs.getBigDecimal("earned_score").toPlainString(),
-                read(rs.getString("correct_answer_json"),new TypeReference<List<String>>(){}),
-                rs.getString("explanation")),id);
+        List<AnswerResult> answers=submissions.answers(id).stream().map(this::answer).toList();
         return new SubmissionResult(Long.toString(id),Long.toString(taskId),Long.toString(studentId),
-                ((Number)row.get("attempt_no")).intValue(),
-                ((LocalDateTime)row.get("received_at")).atZone(ZONE).toOffsetDateTime().toString(),
-                ((BigDecimal)row.get("total_score")).toPlainString(),
-                ((Number)row.get("correct_count")).intValue(),((Number)row.get("question_count")).intValue(),
+                header.getAttemptNo(),header.getReceivedAt().atZone(ZONE).toOffsetDateTime().toString(),
+                header.getTotalScore().toPlainString(),header.getCorrectCount(),header.getQuestionCount(),
                 best==null?null:best.toPlainString(),representative==null?null:representative.toString(),answers);
     }
-    private Map<String,Object> header(long id) {
-        List<Map<String,Object>> rows=db.queryForList("SELECT * FROM rw_submission WHERE id=?",id);
-        if(rows.isEmpty()) throw notFound();
-        return rows.get(0);
+    private AnswerResult answer(SubmissionAnswerRow row) {
+        return new AnswerResult(row.getTaskQuestionId().toString(),row.getQuestionId().toString(),
+                read(row.getAnswerJson(),new TypeReference<List<String>>(){}),
+                Boolean.TRUE.equals(row.getIsCorrect()),row.getEarnedScore().toPlainString(),
+                read(row.getCorrectAnswerJson(),new TypeReference<List<String>>(){}),
+                row.getExplanation());
+    }
+    private Submission header(long id) {
+        Submission header=submissions.selectById(id);
+        if(header==null) throw notFound();
+        return header;
     }
     private String hash(long taskId,SubmitRequest body) {
         try {
@@ -220,8 +179,8 @@ public class SubmissionService {
         catch(JsonProcessingException e) { throw new IllegalStateException("历史 JSON 数据损坏",e); }
     }
     private String write(Object value) {
-        try { return json.writeValueAsString(value); }
-        catch(JsonProcessingException e) { throw new IllegalStateException(e); }
+        try {return json.writeValueAsString(value);}
+        catch(JsonProcessingException e) {throw new IllegalStateException(e);}
     }
     private long positive(String value) {
         try {long id=Long.parseLong(value); if(id>0)return id;} catch(Exception ignored){}
@@ -238,4 +197,3 @@ public class SubmissionService {
     private ApiException notFound() {return new ApiException(HttpStatus.NOT_FOUND,"SUBMISSION_NOT_FOUND","答卷不存在或不可访问");}
     private ApiException conflict() {return new ApiException(HttpStatus.CONFLICT,"IDEMPOTENCY_CONFLICT","该请求标识已用于其他内容");}
 }
-

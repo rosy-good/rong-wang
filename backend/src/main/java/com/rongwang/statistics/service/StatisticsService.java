@@ -5,26 +5,30 @@ import com.rongwang.common.api.PageResponse;
 import com.rongwang.common.exception.ApiException;
 import com.rongwang.course.service.CourseService;
 import com.rongwang.statistics.dto.StatisticsDtos.*;
+import com.rongwang.statistics.mapper.StatisticsMapper;
+import com.rongwang.statistics.model.AnswerFlagRow;
+import com.rongwang.statistics.model.RepresentativeRow;
+import com.rongwang.statistics.model.StudentRow;
+import com.rongwang.statistics.model.SubmissionCountRow;
 import com.rongwang.task.mapper.TaskMapper;
 import com.rongwang.task.model.Task;
 import com.rongwang.task.model.TaskQuestion;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import java.math.*;
 import java.util.*;
 
 @Service
 public class StatisticsService {
-    private final JdbcTemplate db;
+    private final StatisticsMapper stats;
     private final TaskMapper tasks;
     private final CourseService courses;
-    public StatisticsService(JdbcTemplate db,TaskMapper tasks,CourseService courses) {
-        this.db=db; this.tasks=tasks; this.courses=courses;
+    public StatisticsService(StatisticsMapper stats,TaskMapper tasks,CourseService courses) {
+        this.stats=stats; this.tasks=tasks; this.courses=courses;
     }
     public TaskStatistics statistics(LoginUser user,long taskId) {
         Task task=owned(user,taskId);
-        List<Long> members=memberIds(task.getCourseId());
+        List<Long> members=stats.memberIds(task.getCourseId());
         Map<Long,Representative> representatives=representatives(taskId,new HashSet<>(members));
         long submitted=representatives.size();
         List<TaskQuestion> questions=tasks.questions(taskId);
@@ -35,10 +39,9 @@ public class StatisticsService {
             scoreTotal=scoreTotal.add(representative.score());
         }
         // 一次取回全部代表答卷的逐题记录，避免按学生逐条查询。
-        List<Map<String,Object>> answers=answersOf(representatives.values().stream().map(Representative::id).toList());
-        for(Map<String,Object> answer:answers) if(Boolean.TRUE.equals(answer.get("is_correct"))) {
-            correctTotal++; long id=((Number)answer.get("task_question_id")).longValue();
-            correctByQuestion.merge(id,1,Integer::sum);
+        List<AnswerFlagRow> answers=answersOf(representatives.values().stream().map(Representative::id).toList());
+        for(AnswerFlagRow answer:answers) if(Boolean.TRUE.equals(answer.getIsCorrect())) {
+            correctTotal++; correctByQuestion.merge(answer.getTaskQuestionId(),1,Integer::sum);
         }
         List<QuestionStatistic> byQuestion=questions.stream().map(q->new QuestionStatistic(
                 q.getId().toString(),correctByQuestion.getOrDefault(q.getId(),0),
@@ -51,55 +54,39 @@ public class StatisticsService {
         Task task=owned(user,taskId);
         if(page<1 || size<1 || size>100)
             throw new ApiException(HttpStatus.BAD_REQUEST,"INVALID_PAGE","page 至少为 1，size 为 1 到 100");
-        long count=db.queryForObject("SELECT COUNT(*) FROM rw_course_member WHERE course_id=?",Long.class,task.getCourseId());
-        List<Map<String,Object>> rows=db.queryForList("""
-            SELECT u.id,u.username,u.display_name,u.student_no FROM rw_course_member m
-            JOIN rw_user u ON u.id=m.student_id WHERE m.course_id=? ORDER BY m.id LIMIT ? OFFSET ?
-            """,task.getCourseId(),size,((long)page-1)*size);
+        long count=stats.memberCount(task.getCourseId());
+        List<StudentRow> rows=stats.students(task.getCourseId(),size,((long)page-1)*size);
         Map<Long,Representative> reps=representatives(taskId,rows.stream()
-                .map(r->((Number)r.get("id")).longValue()).collect(java.util.stream.Collectors.toSet()));
+                .map(StudentRow::getId).collect(java.util.stream.Collectors.toSet()));
         Map<Long,Integer> submissionCounts=countsByStudent(taskId);
         List<StudentStatus> items=new ArrayList<>();
-        for(Map<String,Object> row:rows) {
-            long id=((Number)row.get("id")).longValue();
+        for(StudentRow row:rows) {
+            long id=row.getId();
             Representative r=reps.get(id);
             int submissions=submissionCounts.getOrDefault(id,0);
-            items.add(new StudentStatus(Long.toString(id),(String)row.get("username"),
-                    (String)row.get("display_name"),(String)row.get("student_no"),submissions,
+            items.add(new StudentStatus(Long.toString(id),row.getUsername(),
+                    row.getDisplayName(),row.getStudentNo(),submissions,
                     r==null?null:r.score().toPlainString(),r==null?null:Long.toString(r.id())));
         }
         return new PageResponse<>(items,count);
     }
-    private List<Map<String,Object>> answersOf(List<Long> submissionIds) {
+    private List<AnswerFlagRow> answersOf(List<Long> submissionIds) {
         if(submissionIds.isEmpty()) return List.of();
-        // placeholders 由纯问号组成，真实 submissionId 值通过 PreparedStatement 参数绑定注入。
-        String placeholders=submissionIds.stream().map(i -> "?").collect(java.util.stream.Collectors.joining(","));
-        String sql="SELECT task_question_id,is_correct FROM rw_submission_answer WHERE submission_id IN (" + placeholders + ")";
-        return db.queryForList(sql, submissionIds.toArray());
+        return stats.answersOf(submissionIds);
     }
     private Map<Long,Integer> countsByStudent(long taskId) {
         Map<Long,Integer> counts=new HashMap<>();
-        db.queryForList("SELECT student_id,COUNT(*) AS total FROM rw_submission WHERE task_id=? GROUP BY student_id",taskId)
-                .forEach(row->counts.put(((Number)row.get("student_id")).longValue(),
-                        ((Number)row.get("total")).intValue()));
+        for(SubmissionCountRow row:stats.submissionCounts(taskId)) counts.put(row.getStudentId(),row.getTotal());
         return counts;
     }
     private Map<Long,Representative> representatives(long taskId,Set<Long> allowed) {
         Map<Long,Representative> result=new HashMap<>();
         if(allowed.isEmpty()) return result;
-        List<Map<String,Object>> rows=db.queryForList("""
-            SELECT id,student_id,total_score,attempt_no FROM rw_submission WHERE task_id=?
-            ORDER BY student_id,total_score DESC,attempt_no DESC
-            """,taskId);
-        for(Map<String,Object> row:rows) {
-            long student=((Number)row.get("student_id")).longValue();
-            if(allowed.contains(student)) result.putIfAbsent(student,new Representative(
-                    ((Number)row.get("id")).longValue(),(BigDecimal)row.get("total_score")));
+        for(RepresentativeRow row:stats.representatives(taskId)) {
+            if(allowed.contains(row.getStudentId())) result.putIfAbsent(row.getStudentId(),
+                    new Representative(row.getId(),row.getTotalScore()));
         }
         return result;
-    }
-    private List<Long> memberIds(long courseId) {
-        return db.queryForList("SELECT student_id FROM rw_course_member WHERE course_id=?",Long.class,courseId);
     }
     private Task owned(LoginUser user,long id) {
         Task task=tasks.selectById(id);
@@ -114,4 +101,3 @@ public class StatisticsService {
     }
     private record Representative(long id,BigDecimal score) {}
 }
-

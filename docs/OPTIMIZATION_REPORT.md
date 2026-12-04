@@ -23,7 +23,7 @@
 | 运行性能 | Element Plus 全量注册，首屏包 1.13 MB；路由同步加载两大视图 | P0 |
 | 运行性能 | 教师任务列表、统计、学生提交情况、复练历史存在 N+1 查询 | P0 |
 | 资源占用 | 构建/开发服务器在低内存环境易被 OOM 终止（环境因素） | P1 |
-| 架构合理性 | 统计模块使用 JdbcTemplate，其余模块用 MyBatis-Plus，风格不统一 | P2（暂缓） |
+| 架构合理性 | 统计模块使用 JdbcTemplate，其余模块用 MyBatis-Plus，风格不统一 | P2（已于 §13 完成） |
 | 可维护性 | TeacherView/StudentView 单文件超大、模板单行过长；两视图重复 formatTime 等工具 | P2（暂缓） |
 | 可维护性 | 两视图的题型文案不同（“单选”与“单选题”），不能直接抽公共函数 | 说明项 |
 | 可观测性 | 未知路径被当服务器异常，输出完整堆栈并污染错误日志 | P1 |
@@ -119,7 +119,7 @@ dist/assets/NotFoundView-*.js                   0.50 kB │ gzip:   0.42 kB
 | 中 | 拆分 `TeacherView`/`StudentView` 为子组件并抽公共格式化工具（保留双端题型文案差异） | 提升可读性与可维护性，减小单次改动影响面 | 大文件重构，需完整浏览器回归 |
 | 中 | 错题列表改动态 SQL，避免 `(? IS NULL OR ...)` 影响索引 | 数据量增长后查询更稳定 | SQL 拼接需严格参数化 |
 | 中 | 引入 Playwright 冒烟用例覆盖登录、入课、作答、统计 | 前端回归可自动化 | 需新增依赖与脚本 |
-| 低 | 统计模块统一到 MyBatis-Plus 或统一到 JdbcTemplate | 降低风格分裂 | 改动面大、收益有限 |
+| 低 | 统计模块统一到 MyBatis-Plus 或统一到 JdbcTemplate | 降低风格分裂 | 改动面大、收益有限（已于 §13 完成） |
 | 低 | 统一版本号（`package.json` 仍为 0.0.0，Git 标注 v0.1.0） | 发布可追溯 | 无 |
 
 ## 8. 变更文件
@@ -259,6 +259,47 @@ dist/assets/NotFoundView-*.js                   0.50 kB │ gzip:   0.42 kB
 
 1. 新增程序化调用的 Element Plus 组件时，除显式引入样式（§9.4 第 1 条）外无需再做语言配置，全局配置已覆盖。
 2. 未改动业务文案；页面自有中文文案不受影响。
+
+## 13. 2026-12-04 追加优化：统一数据访问风格（关闭 §7 第 5 项）
+
+### 13.1 变更
+
+错题、提交、统计三个模块原先用 `JdbcTemplate` + `RowMapper` 手工拼 SQL，与课程、题库、任务模块的 MyBatis-Plus 风格并存。本次全部改为 MyBatis-Plus Mapper：
+
+| 模块 | 新增 Mapper | 新增实体/行对象 |
+|---|---|---|
+| 错题 | [MistakeMapper](../backend/src/main/java/com/rongwang/mistake/mapper/MistakeMapper.java)（`extends BaseMapper<Mistake>`） | `Mistake`、`PracticeRecord`、`MistakeRow`、`PracticeRow` |
+| 提交 | [SubmissionMapper](../backend/src/main/java/com/rongwang/submission/mapper/SubmissionMapper.java)（`extends BaseMapper<Submission>`） | `Submission`、`SubmissionSummaryRow`、`SubmissionAnswerRow` |
+| 统计 | [StatisticsMapper](../backend/src/main/java/com/rongwang/statistics/mapper/StatisticsMapper.java) | `StudentRow`、`RepresentativeRow`、`SubmissionCountRow`、`AnswerFlagRow` |
+
+- 服务层（[MistakeService](../backend/src/main/java/com/rongwang/mistake/service/MistakeService.java)、[SubmissionService](../backend/src/main/java/com/rongwang/submission/service/SubmissionService.java)、[StatisticsService](../backend/src/main/java/com/rongwang/statistics/service/StatisticsService.java)）改为只注入 Mapper + `ObjectMapper` + `AnswerGrader`，不再持有 `JdbcTemplate`；SQL 全部为注解式（`@Select`/`@Insert`/`@Update`），可选条件沿用 §10 的 `<if>` 动态拼接，批量 `IN` 沿用 `<foreach>`。
+- [TaskMapper](../backend/src/main/java/com/rongwang/task/mapper/TaskMapper.java) 补 `questionById`：错题详情与复练读取任务快照原先走 `JdbcTemplate`，现统一到任务模块 Mapper。
+- 排序、分页上限（`size ≤ 100`）、`FOR UPDATE` 行锁、`ON DUPLICATE KEY UPDATE` 错题累加、幂等键查询、代表答卷选取（`total_score DESC, attempt_no DESC`）等语义逐条照搬，未改动表结构、接口路径、请求参数与响应字段。
+
+### 13.2 验证
+
+验证方式：保持用户原有的 8080 实例（旧代码）不动，另起 8081 实例运行重构后代码，两者连同一个 `rongwang_dev`，分别登录后抓取响应逐字节对比。
+
+| 验证 | 方式 | 结果 |
+|---|---|---|
+| 编译 | `mvn -o -DskipTests compile` | 通过 |
+| 自动化测试 | `mvn -o test` | 101 通过、0 失败、43 跳过，与优化前一致（MySQL 集成用例仍因测试库权限跳过） |
+| 只读接口等价（基线数据） | 8080 与 8081 各抓 18 个只读接口（错题列表 4 种过滤组合、错题详情、复练题目、复练历史、提交历史 4 种组合、答卷详情、学生任务、学生课程、任务统计、学生提交情况、任务提交列表、教师答卷详情） | 18/18 逐字节一致 |
+| 只读接口等价（写入后数据） | 写入冒烟产生新数据后，再抓 23 个接口（含各列表第 2 页、代表答卷、统计、复练历史） | 23/23 逐字节一致 |
+| 写入路径 | 在 8081 上执行提交 3 次（全对 / 全错 / 与最高分并列）、幂等重放、同 key 改内容冲突、复练答对与答错、复练幂等与冲突、手动设置掌握状态、参数校验、跨角色越权 | 61 项断言通过；另有 1 项断言失败经核对为脚本预期写错（该错题的复练记录本应为 2 条，基线那 1 条属于另一错题），实际值正确 |
+
+写入路径覆盖到的关键规则：截止前不限次提交并取最高分、并列取最后一次最高分作为代表答卷、幂等键重放返回原答卷且 `created=false`、同键不同内容返回 409、错题按 `ON DUPLICATE KEY` 累加错误次数、复练答对置 `MASTERED` 且不改错误次数、答错回退 `UNMASTERED` 并 +1、`page=0`/`size=101` 返回 400、错题与答卷跨学生访问返回 404、学生访问教师统计与教师访问学生错题返回 403。
+
+收尾：8081 临时实例已关闭；验证期间在 `rongwang_dev` 创建的临时数据（用户 3 个、课程 1 个、任务 2 个、题目 2 道及其提交、错题、复练记录）已按外键顺序删除，库恢复到验证前状态（用户 3、课程 3、题目 13、任务 3、提交 3、错题 7、复练记录 1）。
+
+### 13.3 注意事项
+
+1. 新增 Mapper 沿用现有约定：`@Mapper` + `BaseMapper<T>`，实体标 `@TableName`，列名靠 `map-underscore-to-camel-case` 映射，未改表结构。
+2. 行对象用 `SELECT *` 映射，新增列必须同步实体字段，否则该字段静默为 `null`。
+3. `findByIdempotency`、`findPractice` 只查必要列（`id`、`task_id`、`request_hash`），返回实体的其余字段为 `null`；服务层只用这三列，后续若要读其他字段需先补列。
+4. 未改动业务规则与接口契约，前端无需调整。
+5. MySQL 集成测试仍需 `COURSE_TEST_DB_URL` 指向隔离库 `rongwang_test`；本次未执行（当前数据库账号无该库权限），等价性由上面的双实例对比与写入冒烟覆盖。
+
 
 
 

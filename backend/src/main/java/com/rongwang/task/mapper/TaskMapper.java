@@ -24,6 +24,8 @@ public interface TaskMapper extends BaseMapper<Task> {
     int publish(long id, java.math.BigDecimal score);
     @Select("SELECT * FROM rw_task_question WHERE task_id=#{taskId} ORDER BY position")
     List<TaskQuestion> questions(long taskId);
+    @Select("SELECT * FROM rw_task_question WHERE id=#{id}")
+    TaskQuestion questionById(@Param("id") long id);
     @Select("""
             <script>
             SELECT * FROM rw_task_question WHERE task_id IN
