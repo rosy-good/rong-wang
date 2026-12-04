@@ -160,7 +160,8 @@ class SubmissionMysqlTests {
                 .andExpect(jsonPath("$.data.answers[0].correctAnswer[0]").value("A"))
                 .andExpect(jsonPath("$.data.answers[0].explanation").value("单选解析"));
         mvc.perform(as(get("/v1/student/submissions").param("courseId",courseId),student)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(1));
+                .andExpect(jsonPath("$.data.total").value(1))
+                .andExpect(jsonPath("$.data.items[0].taskTitle").value("正式测试"));
         mvc.perform(as(get("/v1/teacher/tasks/"+taskId+"/submissions"),teacher)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value(1));
     }

@@ -59,9 +59,12 @@ watch(() => route.params.id, () => { page.value = 1; void load() }, { immediate:
         <el-empty v-if="!loading && !courses.length" description="暂无课程，请先在课程管理中创建课程" />
       </section>
       <section v-else class="panel">
-        <div v-for="item in tasks" :key="item.id" class="list-row">
-          <div><h3>{{ item.title }}</h3><p class="muted">{{ item.status === 'PUBLISHED' ? '已发布' : '草稿' }} · 总分 {{ item.totalScore }} · 截止 {{ item.deadlineAt ? new Date(item.deadlineAt).toLocaleString('zh-CN') : '未设置' }}</p></div>
-          <RouterLink v-if="item.status === 'PUBLISHED'" class="text-link" :to="`/teacher/tasks/${item.id}/results`">查看成绩统计 →</RouterLink>
+        <div v-for="item in tasks" :key="item.id" class="task-row">
+          <div>
+            <div class="task-title"><h3>{{ item.title }}</h3><span class="status-pill" :class="item.status === 'PUBLISHED' ? 'is-live' : 'is-draft'">{{ item.status === 'PUBLISHED' ? '已发布' : '草稿' }}</span></div>
+            <p>总分 {{ item.totalScore }} · 截止 {{ item.deadlineAt ? new Date(item.deadlineAt).toLocaleString('zh-CN') : '未设置' }}</p>
+          </div>
+          <RouterLink v-if="item.status === 'PUBLISHED'" class="task-action" :to="`/teacher/tasks/${item.id}/results`">查看成绩统计 →</RouterLink>
           <span v-else class="muted">尚未发布，暂无成绩</span>
         </div>
         <el-empty v-if="!loading && !tasks.length" description="本课程暂无任务，请先创建并发布练习任务" />

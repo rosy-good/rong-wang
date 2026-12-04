@@ -7,6 +7,24 @@ export const http = axios.create({ baseURL: '/api/v1', timeout: 15_000, withCred
 let csrfToken: string | null = null
 export function clearCsrf() { csrfToken = null }
 
+let redirecting401 = false
+http.interceptors.response.use(
+  response => response,
+  (error: AxiosError) => {
+    const status = error.response?.status
+    const url = error.config?.url || ''
+    const isAuthCall = url === '/auth/login' || url === '/auth/register' || url === '/auth/csrf'
+    if (status === 401 && !isAuthCall && typeof window !== 'undefined' && !redirecting401 && window.location.pathname !== '/login') {
+      redirecting401 = true
+      clearCsrf()
+      const current = window.location.pathname + window.location.search
+      window.location.assign(`/login?redirect=${encodeURIComponent(current)}`)
+      window.setTimeout(() => { redirecting401 = false }, 3000)
+    }
+    return Promise.reject(error)
+  },
+)
+
 async function csrf() {
   if (!csrfToken) {
     const response = await http.get<Envelope<{ token: string }>>('/auth/csrf')

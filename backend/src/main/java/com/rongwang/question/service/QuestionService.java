@@ -7,7 +7,10 @@ import com.rongwang.auth.model.UserRole;
 import com.rongwang.auth.session.LoginUser;
 import com.rongwang.common.api.PageResponse;
 import com.rongwang.common.exception.ApiException;
+import com.rongwang.common.exception.BatchValidationException;
+import com.rongwang.common.exception.ItemError;
 import com.rongwang.course.service.CourseService;
+import com.rongwang.question.dto.ImportDtos.*;
 import com.rongwang.question.dto.QuestionDtos.*;
 import com.rongwang.question.mapper.QuestionMapper;
 import com.rongwang.question.model.Question;
@@ -24,6 +27,7 @@ public class QuestionService {
     private final QuestionMapper mapper;
     private final CourseService courses;
     private final ObjectMapper json;
+    private final QuestionTextParser parser = new QuestionTextParser();
 
     public QuestionService(QuestionMapper mapper, CourseService courses, ObjectMapper json) {
         this.mapper = mapper;
@@ -54,6 +58,58 @@ public class QuestionService {
         Question question = new Question();
         apply(question, body);
         return question;
+    }
+
+    // 粘贴文本解析预览：只解析与校验，不写库。解析或校验错误按题返回（index 从 1 开始）。
+    public ImportPreview preview(LoginUser user, long courseId, PreviewRequest body) {
+        courses.teacherDetail(user, courseId);
+        QuestionTextParser.ParseOutcome outcome = parser.parse(body.text());
+        List<PreviewItem> items = new ArrayList<>();
+        int index = 0;
+        for (QuestionTextParser.ParsedBlock block : outcome.blocks()) {
+            index++;
+            List<String> errors = new ArrayList<>(block.errors());
+            PreviewQuestion question = null;
+            if (errors.isEmpty()) {
+                try {
+                    Question normalized = normalizedDraft(new WriteRequest(block.type(), block.stem(),
+                            block.options(), block.answers(), block.score(), block.explanation()));
+                    question = new PreviewQuestion(normalized.getType(), normalized.getStem(),
+                            readOptions(normalized.getOptionsJson()), readAnswer(normalized.getCorrectAnswerJson()),
+                            normalized.getScore().toPlainString(), normalized.getExplanation());
+                } catch (ApiException exception) {
+                    errors.add(exception.getMessage());
+                }
+            }
+            items.add(new PreviewItem(index, question, errors));
+        }
+        return new ImportPreview(items, outcome.warnings());
+    }
+
+    // 批量导入：任一题目校验失败则整批不保存（400 + 逐项错误）；全部通过后在同一事务中写入。
+    @Transactional
+    public ImportResult importQuestions(LoginUser user, long courseId, ImportRequest body) {
+        courses.teacherDetail(user, courseId);
+        List<Question> prepared = new ArrayList<>();
+        List<ItemError> errors = new ArrayList<>();
+        int index = 0;
+        for (WriteRequest item : body.items()) {
+            index++;
+            Question question = new Question();
+            question.setCourseId(courseId);
+            try {
+                apply(question, item);
+                prepared.add(question);
+            } catch (ApiException exception) {
+                errors.add(new ItemError(index, exception.getMessage()));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new BatchValidationException(HttpStatus.BAD_REQUEST, "IMPORT_INVALID_ITEMS",
+                    "部分题目未通过校验，本次未保存任何题目", errors);
+        }
+        for (Question question : prepared) mapper.insert(question);
+        return new ImportResult(prepared.size());
     }
 
     @Transactional

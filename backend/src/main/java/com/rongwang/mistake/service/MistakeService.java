@@ -113,19 +113,28 @@ public class MistakeService {
         long count=db.queryForObject("SELECT COUNT(*) FROM rw_practice_record WHERE mistake_id=?",Long.class,id);
         List<Long> ids=db.queryForList("SELECT id FROM rw_practice_record WHERE mistake_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
                 Long.class,id,size,offset);
-        return new PageResponse<>(ids.stream().map(this::practiceResult).toList(),count);
+        if(ids.isEmpty()) return new PageResponse<>(List.of(),count);
+        // 整页复练记录一次取回，避免按条查询。
+        // placeholders 由纯问号组成，真实 ID 值通过 PreparedStatement 参数绑定注入。
+        String placeholders=ids.stream().map(i -> "?").collect(java.util.stream.Collectors.joining(","));
+        String sql="SELECT p.*,q.correct_answer_json,q.explanation FROM rw_practice_record p " +
+                "JOIN rw_task_question q ON q.id=p.task_question_id WHERE p.id IN (" + placeholders + ") ORDER BY p.id DESC";
+        List<PracticeResult> rows=db.query(sql,(rs,n)->result(rs),ids.toArray());
+        return new PageResponse<>(rows,count);
     }
     private PracticeResult practiceResult(long id) {
-        Map<String,Object> row=db.queryForMap("""
+        return db.queryForObject("""
             SELECT p.*,q.correct_answer_json,q.explanation FROM rw_practice_record p
             JOIN rw_task_question q ON q.id=p.task_question_id WHERE p.id=?
-            """,id);
-        return new PracticeResult(Long.toString(id),row.get("mistake_id").toString(),
-                row.get("task_question_id").toString(),
-                read((String)row.get("answer_json"),new TypeReference<List<String>>(){}),
-                (Boolean)row.get("is_correct"),((BigDecimal)row.get("earned_score")).toPlainString(),
-                read((String)row.get("correct_answer_json"),new TypeReference<List<String>>(){}),
-                (String)row.get("explanation"),time(row.get("practiced_at")));
+            """,(rs,n)->result(rs),id);
+    }
+    private PracticeResult result(ResultSet row) throws SQLException {
+        return new PracticeResult(row.getString("id"),row.getString("mistake_id"),
+                row.getString("task_question_id"),
+                read(row.getString("answer_json"),new TypeReference<List<String>>(){}),
+                row.getBoolean("is_correct"),row.getBigDecimal("earned_score").toPlainString(),
+                read(row.getString("correct_answer_json"),new TypeReference<List<String>>(){}),
+                row.getString("explanation"),time(row.getTimestamp("practiced_at")));
     }
     private Map<String,Object> owned(LoginUser user,long id,boolean lock) {
         student(user);

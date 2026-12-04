@@ -15,7 +15,7 @@ public final class SubmissionDtos {
                                    List<AnswerResult> answers) {}
     public record SubmissionSummary(String id, String taskId, String studentId,
                                     int attemptNo, String submittedAt, String totalScore,
-                                    int correctCount, int questionCount) {}
+                                    int correctCount, int questionCount, String taskTitle) {}
     public record SubmitOutcome(SubmissionResult result, boolean created) {}
 }
 

@@ -1,0 +1,135 @@
+# 性能与质量优化报告
+
+日期：2026-11-26。范围：前端首屏与构建产物、后端查询次数与错误处理、回归验证。业务规则与既有接口契约保持不变，未修改数据库表结构与已冻结业务口径。
+
+## 1. 结论摘要
+
+| 维度 | 优化前 | 优化后 | 变化 |
+|---|---|---|---|
+| 登录页首屏 JS（raw / gzip） | 1,132.82 kB / 364.34 kB | 311.56 kB / 115.12 kB | -72.5% / -68.4% |
+| 全量 JS（raw / gzip） | 1,132.82 kB / 364.34 kB | 577.20 kB / 203.26 kB | -49.0% / -44.2% |
+| 构建大文件警告（>500 kB） | 有 | 无 | 消除 |
+| 教师任务列表 SQL（20 个任务） | 22 条 | 3 条 | -86% |
+| 统计接口 SQL（50 名已提交学生） | 55 条 | 6 条 | -89% |
+| 学生提交情况 SQL（每页 20 人） | 25 条 | 6 条 | -76% |
+| 复练历史 SQL（每页 20 条） | 23 条 | 4 条 | -83% |
+| 未知接口响应 | HTTP 500 + 完整异常堆栈日志 | HTTP 404 + 统一 JSON，无堆栈 | 修正语义、降低日志噪声 |
+| 后端自动化测试 | 74 项通过 | 74 项通过 | 无回归 |
+
+## 2. 扫描维度与识别结果
+
+| 维度 | 发现的问题 | 优先级 |
+|---|---|---|
+| 运行性能 | Element Plus 全量注册，首屏包 1.13 MB；路由同步加载两大视图 | P0 |
+| 运行性能 | 教师任务列表、统计、学生提交情况、复练历史存在 N+1 查询 | P0 |
+| 资源占用 | 构建/开发服务器在低内存环境易被 OOM 终止（环境因素） | P1 |
+| 架构合理性 | 统计模块使用 JdbcTemplate，其余模块用 MyBatis-Plus，风格不统一 | P2（暂缓） |
+| 可维护性 | TeacherView/StudentView 单文件超大、模板单行过长；两视图重复 formatTime 等工具 | P2（暂缓） |
+| 可维护性 | 两视图的题型文案不同（“单选”与“单选题”），不能直接抽公共函数 | 说明项 |
+| 可观测性 | 未知路径被当服务器异常，输出完整堆栈并污染错误日志 | P1 |
+| 用户体验 | 教师发布前缺少完整预览（原 PPT 承诺项，属功能缺口） | 后续功能 |
+| 数据访问 | 错题列表使用 `(? IS NULL OR ...)` 写法，索引利用不稳定 | P2（暂缓） |
+| 交付质量 | 前端无自动化测试，仅构建 + 手工浏览器回归 | 后续建议 |
+
+## 3. 已实施优化
+
+### 3.1 前端按需注册与路由懒加载（P0）
+
+- 变更：[vite.config.ts](../frontend/vite.config.ts) 引入 `unplugin-vue-components` + `ElementPlusResolver`，按模板实际使用注册组件与指令；[main.ts](../frontend/src/main.ts) 移除 `app.use(ElementPlus)`，保留 `v-loading` 指令显式注册；[router/index.ts](../frontend/src/router/index.ts) 将 `TeacherView`、`StudentView` 改为动态导入。
+- 原因：全量注册会把整库打进首屏包；登录页并不需要教师/学生工作区代码。
+- 收益：首屏 JS 减少约 72%，构建警告消失；登录页只加载公共运行时、请求层与登录组件。
+- 风险控制：保留 `element-plus/dist/index.css` 全局样式，视觉不变；`ElMessage`/`ElMessageBox` 仍由各组件显式导入；项目内不存在 `:is` 动态组件，按需解析无遗漏；已用浏览器逐页回归表格、弹窗、表单、指令。
+
+### 3.2 后端批量查询替代 N+1（P0）
+
+| 位置 | 原实现 | 现实现 |
+|---|---|---|
+| [TaskService](../backend/src/main/java/com/rongwang/task/service/TaskService.java) 教师任务列表 | 每个任务查一次 `rw_task_question` | [TaskMapper](../backend/src/main/java/com/rongwang/task/mapper/TaskMapper.java) 新增 `questionsByTaskIds`，整页一次查询后按 `taskId` 分组 |
+| [StatisticsService](../backend/src/main/java/com/rongwang/statistics/service/StatisticsService.java) 统计 | 每份代表答卷查一次逐题记录 | 代表答卷 ID 集合一次 `IN` 查询 |
+| 同上 学生提交情况 | 每名学生查一次 `COUNT(*)` | 按任务一次 `GROUP BY student_id` 汇总 |
+| [MistakeService](../backend/src/main/java/com/rongwang/mistake/service/MistakeService.java) 复练历史 | 每条记录一次关联查询 | 整页一次 `IN` 查询，行映射复用 |
+
+- 预期收益：查询次数由随人数/条数线性增长变为与页大小无关的常数；统计接口在 50 人班级由 55 条降至 6 条。
+- 风险点：`IN` 列表长度受分页上限约束（`size ≤ 100`，任务每页最多 100 条），当前规模安全；若未来取消分页需改为分批查询。
+- 正确性：74 项后端测试全部通过，统计数值与优化前完全一致（提交率 100.00%、平均分 7.00、正确率 100.00%）。
+
+### 3.3 未知路径返回 404 且不打印堆栈（P1）
+
+- 变更：[GlobalExceptionHandler](../backend/src/main/java/com/rongwang/common/exception/GlobalExceptionHandler.java) 新增 `NoResourceFoundException` 处理，返回 `{"code":"RESOURCE_NOT_FOUND",...}` 与 HTTP 404。
+- 原因：此前未知接口进入兜底分支，返回 500 并输出完整堆栈，误导排障方向、放大日志量。
+- 验证：登录后请求不存在路径得到 404；重启后的日志中不再出现 `Unhandled request exception` 与 `NoResourceFoundException`。
+
+## 4. 构建产物前后对比
+
+优化前：
+
+```text
+dist/assets/index-DgkxHTpm.js   1,132.82 kB │ gzip: 364.34 kB
+dist/assets/index-CBEQ2dQ5.css    367.77 kB │ gzip:  49.88 kB
+(!) Some chunks are larger than 500 kB after minification.
+```
+
+优化后：
+
+```text
+dist/assets/index.html                          0.63 kB │ gzip:   0.37 kB
+dist/assets/index-CBEQ2dQ5.css                367.77 kB │ gzip:  49.88 kB
+dist/assets/index-Gg18VYqZ.js                  56.15 kB │ gzip:  19.76 kB
+dist/assets/runtime-core.esm-bundler-*.js      67.31 kB │ gzip:  26.29 kB
+dist/assets/http-*.js                         188.10 kB │ gzip:  69.07 kB
+dist/assets/pagination-*.js                   103.61 kB │ gzip:  34.16 kB
+dist/assets/message-box-*.js                  107.79 kB │ gzip:  36.38 kB
+dist/assets/TeacherView-*.js                   26.12 kB │ gzip:   7.60 kB
+dist/assets/StudentView-*.js                   24.27 kB │ gzip:   7.85 kB
+dist/assets/TeacherGradesView-*.js              3.35 kB │ gzip:   1.73 kB
+dist/assets/NotFoundView-*.js                   0.50 kB │ gzip:   0.42 kB
+```
+
+说明：`pagination`、`message-box` 等分块仅在进入对应页面时加载；登录页实际首屏为 `index + runtime-core + http` 三个分块。
+
+## 5. 回归验证
+
+| 验证 | 方式 | 结果 |
+|---|---|---|
+| 后端单元与集成测试 | `mvn test`，环境变量指向隔离库 `rongwang_test` | 74 项通过，0 失败 0 错误（AuthService 4、SessionAuthInterceptor 2、AuthControllerWeb 5、CourseMysql 14、QuestionMysql 35、SubmissionMysql 8、TaskMysql 6） |
+| 前端类型检查与构建 | `npm run build`（含 `vue-tsc -b`） | 通过，无大文件警告 |
+| 教师端浏览器回归 | 登录 → 课程 → 任务列表 → 成绩统计 → 新建题目 | 通过，表格、指标卡、下拉框、复选框、文本域样式正常 |
+| 学生端浏览器回归 | 登录 → 错题本 → 错题详情 → 复练 → 历史成绩 → 答卷详情 | 通过，表格、状态标签、可点选项正常 |
+| 接口数值回归 | 对比优化前后统计、任务列表、错题详情的响应 | 字段与数值一致 |
+| 404 语义 | 登录后访问不存在接口 | 404 + `RESOURCE_NOT_FOUND`，日志无堆栈 |
+
+测试库说明：本机 MySQL 8.0 中新建隔离库 `rongwang_test` 并导入 [001_auth_schema.sql](../backend/sql/001_auth_schema.sql)、[002_learning_schema.sql](../backend/sql/002_learning_schema.sql)，测试未触碰 `rongwang_dev` 开发库。
+
+## 6. 注意事项
+
+1. 新增 Element Plus 组件时，模板中直接写 `el-*` 即可被解析；以字符串或动态方式渲染组件不会自动注册，项目当前不存在此类写法。
+2. `v-loading` 指令不属于模板组件，已在 [main.ts](../frontend/src/main.ts) 显式注册；后续新增指令需同样处理。
+3. `ElMessage`、`ElMessageBox` 为程序化调用，仍需从 `element-plus` 显式导入（现有代码已如此）。
+4. 样式仍使用全量 `element-plus/dist/index.css`（367.77 kB / 49.88 kB gzip），本次未改，避免按需样式遗漏导致视觉异常。
+5. 批量查询依赖分页上限（`size ≤ 100`），新增接口若放宽上限需同步改为分批查询。
+6. 后端测试必须在 `COURSE_TEST_DB_URL` 指向 `rongwang_test` 时才会执行 MySQL 用例；未设置时相关测试会跳过。
+7. 本次未改动业务规则、数据库表结构、接口路径与响应字段，前端与旧版后端兼容。
+
+## 7. 后续建议（按投入产出排序）
+
+| 优先级 | 方向 | 预期收益 | 风险 |
+|---|---|---|---|
+| 高 | 启用 Element Plus 样式按需（`importStyle: 'css'` 并移除全局 CSS） | 再减少约 50 kB gzip 的 CSS | 需逐页确认 `ElMessage`/`ElMessageBox` 样式被引入 |
+| 高 | 教师发布前补完整预览（题干、选项、答案、解析、总分） | 兑现设计承诺，降低误发布风险 | 属新增功能，需回归发布流程 |
+| 中 | 拆分 `TeacherView`/`StudentView` 为子组件并抽公共格式化工具（保留双端题型文案差异） | 提升可读性与可维护性，减小单次改动影响面 | 大文件重构，需完整浏览器回归 |
+| 中 | 错题列表改动态 SQL，避免 `(? IS NULL OR ...)` 影响索引 | 数据量增长后查询更稳定 | SQL 拼接需严格参数化 |
+| 中 | 引入 Playwright 冒烟用例覆盖登录、入课、作答、统计 | 前端回归可自动化 | 需新增依赖与脚本 |
+| 低 | 统计模块统一到 MyBatis-Plus 或统一到 JdbcTemplate | 降低风格分裂 | 改动面大、收益有限 |
+| 低 | 统一版本号（`package.json` 仍为 0.0.0，Git 标注 v0.1.0） | 发布可追溯 | 无 |
+
+## 8. 变更文件
+
+- [frontend/vite.config.ts](../frontend/vite.config.ts)
+- [frontend/src/main.ts](../frontend/src/main.ts)
+- [frontend/src/router/index.ts](../frontend/src/router/index.ts)
+- [frontend/package.json](../frontend/package.json)（新增开发依赖 `unplugin-vue-components`）
+- [backend/.../TaskMapper.java](../backend/src/main/java/com/rongwang/task/mapper/TaskMapper.java)
+- [backend/.../TaskService.java](../backend/src/main/java/com/rongwang/task/service/TaskService.java)
+- [backend/.../StatisticsService.java](../backend/src/main/java/com/rongwang/statistics/service/StatisticsService.java)
+- [backend/.../MistakeService.java](../backend/src/main/java/com/rongwang/mistake/service/MistakeService.java)
+- [backend/.../GlobalExceptionHandler.java](../backend/src/main/java/com/rongwang/common/exception/GlobalExceptionHandler.java)

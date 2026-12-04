@@ -30,4 +30,11 @@ mybatis-plus:
     db-config:
       id-type: auto
 
+# AI 智能出题（OpenAI 兼容接口）。密钥只经环境变量注入，不要写入仓库。
+rongwang:
+  ai:
+    base-url: ${RONGWANG_AI_BASE_URL:https://api.siliconflow.cn/v1}
+    model: ${RONGWANG_AI_MODEL:Qwen/Qwen2.5-7B-Instruct}
+    api-key: ${RONGWANG_AI_API_KEY:}
+
 # 通过环境变量提供数据库密码，不要把真实密码写入仓库。

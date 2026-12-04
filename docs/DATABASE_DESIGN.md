@@ -33,6 +33,8 @@ USER 的教师创建课程、学生加入并作答，角色约束必须由后端
 | 表 | 字段及意义 |
 |---|---|
 | user（物理表 rw_user） | id、username 唯一账号、password_hash BCrypt 安全密码哈希、display_name、student_no 可空、role 固定 TEACHER/STUDENT、status ACTIVE/DISABLED、created_at、updated_at |
+
+自助注册（2026-12-03）写入 rw_user 时 student_no 为 NULL（仅统计展示用），username 唯一键承担查重并兜底并发重复注册；role/status 的 CHECK 约束由服务层白名单与默认 ACTIVE 保证。**无 DDL 变更**。
 | course | id、teacher_id、name、description、invite_code 唯一、status（需能识别归档；生命周期转换待 Q8） |
 | course_member | id、course_id、student_id、joined_at；退出及移除字段待 Q8，不提前假设成员永远不能退出 |
 | question | id、course_id、type、stem、options_json、correct_answer_json、score、explanation；删除/停用策略待 Q8 |
@@ -79,6 +81,8 @@ attempt_no 是落实“最后一次获得最高分”的工程排序设计，同
 
 ## 6. 历史与 P1 边界
 题库工程实现（2026-11-21）：沿用现有 `rw_question`，无需迁移。options_json 保存有序的 `[{"key":"A","text":"选项内容"}]`，correct_answer_json 保存 `["A","C"]`，具体输入规则见 [API 设计](API_DESIGN.md)。PATCH 在事务中锁定原题行，合并并校验后仅更新题目内容；不更新 course_id，不写入 rw_task_question。已发布快照隔离已通过真实 MySQL 测试；任务创建与发布接口尚未实现。
+题库批量导入（2026-12-03）：仍写入 `rw_question`，**无 DDL 变更**。预览接口不产生任何数据库变更；批量保存只做逐行 INSERT，复用既有无副作用校验与 DECIMAL(8,2) 精度约束，全有或全无事务保证失败整批回滚。
+题库 AI 智能出题（2026-12-03）：只生成题目文本并复用批量导入的解析/校验/保存链路，预览不写库、保存仍写入 `rw_question`，**无 DDL 变更**。AI 密钥与模型经环境变量配置，不进入数据库。
 
 所有正式、复练历史和对应题目版本保留；禁止用更新题库或级联删除破坏已有历史。课程、成员、题目、任务具体删除、退出、归档入口和状态策略待 Q8，不把“只停用题目”“归档后禁止复练”等建议当规则。
 复练使用最近答错快照是工程建议；每次必须记录实际使用版本，不能用最新题库内容重写历史。

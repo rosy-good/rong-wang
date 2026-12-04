@@ -41,7 +41,13 @@ public class TaskService {
     public PageResponse<TaskView> teacherList(LoginUser user, long courseId, int page, int size) {
         courses.teacherDetail(user, courseId);
         long offset=offset(page,size);
-        return new PageResponse<>(mapper.teacherList(courseId,size,offset).stream().map(this::teacherView).toList(),
+        List<Task> tasks=mapper.teacherList(courseId,size,offset);
+        // 一次查询取回整页快照，避免每个任务一次 SQL。
+        Map<Long,List<TaskQuestion>> snapshots=tasks.isEmpty()?Map.of():
+                mapper.questionsByTaskIds(tasks.stream().map(Task::getId).toList()).stream()
+                        .collect(java.util.stream.Collectors.groupingBy(TaskQuestion::getTaskId));
+        return new PageResponse<>(tasks.stream()
+                .map(task -> teacherView(task, snapshots.getOrDefault(task.getId(), List.of()))).toList(),
                 mapper.teacherCount(courseId));
     }
     @Transactional
@@ -201,7 +207,9 @@ public class TaskService {
         return score;
     }
     private TaskView teacherView(Task task) {
-        List<TaskQuestion> snapshots=mapper.questions(task.getId());
+        return teacherView(task, mapper.questions(task.getId()));
+    }
+    private TaskView teacherView(Task task, List<TaskQuestion> snapshots) {
         List<TaskQuestionView> items=snapshots.stream()
                 .map(q -> new TaskQuestionView(q.getId().toString(),q.getQuestionId().toString(),q.getPosition(),
                         q.getType(),q.getStem(),readOptions(q.getOptionsJson()),readAnswer(q.getCorrectAnswerJson()),

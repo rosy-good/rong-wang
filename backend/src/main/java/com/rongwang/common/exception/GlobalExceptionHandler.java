@@ -1,15 +1,19 @@
 package com.rongwang.common.exception;
 
 import com.rongwang.common.api.ApiResponse;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -28,6 +32,12 @@ public class GlobalExceptionHandler {
                 .body(new ApiResponse<>(exception.getCode(), exception.getMessage(), null));
     }
 
+    @ExceptionHandler(BatchValidationException.class)
+    public ResponseEntity<ApiResponse<List<ItemError>>> handleBatchValidation(BatchValidationException exception) {
+        return ResponseEntity.status(exception.getStatus())
+                .body(new ApiResponse<>(exception.getCode(), exception.getMessage(), exception.getItems()));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Void>> handleValidationException(
             MethodArgumentNotValidException exception) {
@@ -44,6 +54,13 @@ public class GlobalExceptionHandler {
             HttpMessageNotReadableException exception) {
         return ResponseEntity.badRequest()
                 .body(new ApiResponse<>("INVALID_REQUEST_BODY", "请求体格式不正确", null));
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResource(NoResourceFoundException exception) {
+        // 未知路径属于客户端错误，返回 404 且不打印异常堆栈，避免污染服务日志。
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiResponse<>("RESOURCE_NOT_FOUND", "接口或资源不存在", null));
     }
 
     @ExceptionHandler(Exception.class)

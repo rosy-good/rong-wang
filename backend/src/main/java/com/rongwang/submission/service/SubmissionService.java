@@ -136,7 +136,7 @@ public class SubmissionService {
             """;
         Object[] args={user.id(),courseId,courseId,taskId,taskId};
         long count=db.queryForObject("SELECT COUNT(*) "+sql,Long.class,args);
-        List<SubmissionSummary> rows=db.query("SELECT s.* "+sql+" ORDER BY s.id DESC LIMIT ? OFFSET ?",
+        List<SubmissionSummary> rows=db.query("SELECT s.*, t.title AS task_title "+sql+" ORDER BY s.id DESC LIMIT ? OFFSET ?",
                 (rs,n)->summary(rs),user.id(),courseId,courseId,taskId,taskId,size,offset);
         return new PageResponse<>(rows,count);
     }
@@ -146,15 +146,19 @@ public class SubmissionService {
         courses.teacherDetail(user,task.getCourseId());
         long offset=offset(page,size);
         long count=db.queryForObject("SELECT COUNT(*) FROM rw_submission WHERE task_id=?",Long.class,taskId);
-        List<SubmissionSummary> rows=db.query("SELECT * FROM rw_submission WHERE task_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                (rs,n)->summary(rs),taskId,size,offset);
+        List<SubmissionSummary> rows=db.query("""
+            SELECT s.*, t.title AS task_title FROM rw_submission s
+            JOIN rw_task t ON t.id=s.task_id
+            WHERE s.task_id=? ORDER BY s.id DESC LIMIT ? OFFSET ?
+            """,(rs,n)->summary(rs),taskId,size,offset);
         return new PageResponse<>(rows,count);
     }
     private SubmissionSummary summary(ResultSet rs) throws SQLException {
         return new SubmissionSummary(Long.toString(rs.getLong("id")),Long.toString(rs.getLong("task_id")),
                 Long.toString(rs.getLong("student_id")),rs.getInt("attempt_no"),
                 rs.getTimestamp("submitted_at").toLocalDateTime().atZone(ZONE).toOffsetDateTime().toString(),
-                rs.getBigDecimal("total_score").toPlainString(),rs.getInt("correct_count"),rs.getInt("question_count"));
+                rs.getBigDecimal("total_score").toPlainString(),rs.getInt("correct_count"),rs.getInt("question_count"),
+                rs.getString("task_title"));
     }
     private SubmissionResult result(long id) {
         Map<String,Object> row=header(id);

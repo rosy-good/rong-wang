@@ -22,4 +22,9 @@ public class MybatisUserAccountRepository implements UserAccountRepository {
                 Wrappers.<UserAccount>lambdaQuery().eq(UserAccount::getUsername, username));
         return Optional.ofNullable(account);
     }
+
+    @Override
+    public void save(UserAccount account) {
+        userAccountMapper.insert(account);
+    }
 }

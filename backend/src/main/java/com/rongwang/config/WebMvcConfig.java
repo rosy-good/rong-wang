@@ -19,7 +19,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(sessionAuthInterceptor)
                 .addPathPatterns("/v1/**")
-                .excludePathPatterns("/v1/auth/login");
+                .excludePathPatterns("/v1/auth/login", "/v1/auth/register");
         registry.addInterceptor(new CsrfProtection())
                 .addPathPatterns("/v1/teacher/**", "/v1/student/**");
     }

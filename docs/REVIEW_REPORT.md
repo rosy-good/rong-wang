@@ -96,3 +96,184 @@ DECIMAL(8,2) 和 BigDecimal 对齐，明确单题校验和总分溢出校验。�
 **PASS：核心需求文档已经一致，可以进入第二阶段 UI 原型设计。**
 
 此结论仅为阶段准入建议；本次工作到此停止，等待产品负责人确认，不自动开始原型或业务开发。
+
+---
+
+# 演示版自助注册变更审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：产品负责人决定把平台改为可演示版本，开放自助注册，删除登录页「账号由平台维护者创建，第一版不提供自助注册。」文案。原基线「账号均由维护者预创建、不开放自助注册」随之变更。
+
+## 变更内容
+- 后端：新增 `POST /api/v1/auth/register`（公共接口，Session 拦截豁免 login 与 register 两路径）。注册字段账号、显示名、密码（6-100 位）、角色（TEACHER/STUDENT）；账号查重（用户名唯一键 + DuplicateKeyException 兜底并发）返回 409 `USERNAME_TAKEN`；角色白名单校验返回 400 `INVALID_ROLE`；BCrypt(12) 哈希入库，默认 ACTIVE，student_no 为 NULL；成功后建立 Session 自动登录返回本人身份。`AuthController` 抽取 `establishSession` 供登录与注册共用，保持 Session 固定攻击防护。
+- 前端：登录页删除旧脚注、文案改为「登录您的教师或学生账号」并新增「立即注册」入口（透传 redirect）；新增 `/register` 页面（账号、显示名、角色下拉、密码、确认密码，手动校验，成功后按角色自动进入工作台）；路由守卫豁免注册页（已登录访问自动弹回工作台）；`App.vue` 将注册页纳入独立渲染（不套应用外壳）；auth store 新增 `register()`；types 新增 `RegisterPayload`。
+- 数据库：无 DDL 变更。
+- 测试：AuthServiceTests 新增 3 个注册用例（共 7）；AuthControllerWebTests 新增 5 个注册用例（共 10）；两个测试类的假 Repository 改造为可 insert 的 Map 实现。全量 `mvn test` 通过（MySQL 集成测试因未设置测试库环境变量按设计跳过）。
+
+## 涉及文档
+PRD、FUNCTION_LIST、USER_FLOW、PAGE_DESIGN、API_DESIGN、DATABASE_DESIGN、DEVELOPMENT_PLAN、acceptance/A-认证与公共基座、AGENTS.md，及本报告。
+
+## 对应规则
+账号可自助注册或由维护者预创建，注册时选定单角色且不可更改；密码安全哈希；默认启用。原「固定单角色」语义保留（每账号一个角色）。邀请码入课流程不受影响（student_no 仅统计展示）。
+
+## 验证结果
+- 自动化：AuthServiceTests 7/7、SessionAuthInterceptorTests 2/2、AuthControllerWebTests 10/10 通过。
+- 端到端（真实 MySQL 与浏览器）：注册教师/学生均 200 并自动登录；重复注册 409；弱密码 400 `VALIDATION_ERROR`；非法角色 400 `INVALID_ROLE`；注册后 Cookie 访问 `/auth/me` 返回本人；浏览器内完成「登录页 → 立即注册 → 选学生 → 提交 → 自动进入学生工作台」全流程；验证产生的测试账号已清理。
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+
+## 未决项
+注册接口无验证码与频率限制，用户名查重信息可被探测：演示场景可接受，生产环境需补限流/验证码。此项不阻断演示版交付。
+
+---
+
+# 题库批量导入变更审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：产品负责人反馈题库只能逐题手工录入、缺少亮点，希望方便教师利用网上现有优质题目。经确认：采用**粘贴文本批量解析**导入（不引入 Excel 依赖），**保持现有 SINGLE/MULTIPLE/JUDGMENT 三种题型**，不新增题型。
+
+## 变更内容
+- 后端：新增纯解析器 `QuestionTextParser`（标记行、选项、答案、解析、分值行解析；判断题自动选项与默认分值 2/2/4；上限 100 道截断与警告）；新增 `POST /teacher/courses/{id}/questions/import/preview`（解析与校验、不写库）与 `POST /teacher/courses/{id}/questions/import`（同事务批量保存，任一失败整批不保存，400 `IMPORT_INVALID_ITEMS` + 逐项错误）；新增通用 `BatchValidationException`/`ItemError` 并接入全局异常处理；复用既有归属检查、CSRF 与题型校验。
+- 前端：题库列表新增「批量导入」入口；新增 `/teacher/courses/:id/questions/import` 页面（粘贴框、格式说明、填入示例、解析预览表格、分值行内编辑、移除行、一键保存、逐项错误回显）。
+- 数据库：无 DDL 变更，仅写入 `rw_question`。
+
+## 涉及文档
+PRD、FUNCTION_LIST、USER_FLOW、PAGE_DESIGN、API_DESIGN、DATABASE_DESIGN、DEVELOPMENT_PLAN、QUESTION_MODULE_REPORT、TEAM_ASSIGNMENT、AGENTS.md，及本报告。
+
+## 对应规则
+题库题型与分值校验规则未变；批量导入复用同一校验（题型白名单、选项 2–26 项不重复 A–Z、多选至少两答案、分值 0.01–999999.99 两位小数、题干解析长度上限）。课程归属与快照隔离规则不受影响。
+
+## 验证结果
+- 自动化：解析器单测 14/14；全量 `mvn test` 76 项 0 失败；`QuestionImportMysqlTests` 7/7 在隔离库 `rongwang_test`（真实 MySQL）通过。
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+- 浏览器端到端演示与演示数据清理按 [开发计划](DEVELOPMENT_PLAN.md) 执行，尚未完成。
+
+## 未决项
+无新增 P1。导入文本只做格式解析，不校验题目内容正确性（教师预览确认后入库），与逐题录入的职责一致。
+
+---
+
+# 前端视觉与功能亮点变更审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：以全栈评审视角对前端视觉设计与功能亮点做一轮完善，经确认实施四个包（视觉升级、数据总览、实用功能与防护、工程质量防护），图表采用自绘 SVG/CSS，不引入新依赖。全部为前端改动：无后端接口、无 DDL、无 PRD 业务规则变化。
+
+## 变更内容
+- 视觉升级包：`App.vue` 路由视图包 `<Transition name="page" mode="out-in">`（220ms 淡入上移，跨顶层组件切换生效，同一视图内 mode 切换不触发）；登录页背景径向渐变 18s 缓慢位移动效；新建 `CountUp.vue`（rAF 数字滚动，支持小数与百分号，零值同步直显）；新建 `ProgressRing.vue`（SVG 进度环，替代作答页横向进度条）；新建 `BarChart.vue`（SVG 柱状图：网格线、渐变柱、柱顶数值、整数/五档刻度、标签旋转、0 值不标数值）。
+- 数据总览包：教师课程列表页新增工作台概览 4 卡（课程数、题目总数、任务数与发布/草稿分布、学生人次），由课程列表 size=100 与每课 questions/tasks/students 的 total 前端聚合（Promise.allSettled），任一请求失败该卡显示“—”；学生课程列表页新增个人学习总览 4 卡（课程数、提交总次数、未掌握错题数、历史最高分），未掌握错题按 masteryStatus=UNMASTERED 计数、历史最高分取本人历次提交 totalScore 最大值并标注口径。均为前端聚合，不改后端统计口径。
+- 实用功能与防护包：课程详情邀请码一键复制（navigator.clipboard + execCommand 兜底 + 提示）；题库行「复制」按原题内容调用既有 `POST /teacher/courses/{id}/questions` 生成同课程新题；作答页与任务页显示「距截止 X 天 X 小时 X 分钟/已截止」（仅提示，服务器时间判定不变）；`TeacherView.load()` 与 `StudentView.load()` 加 requestNumber 竞态守卫（每次 await 后比对，防快速切换旧数据闪回）；`http.ts` 加响应拦截器——401 且非登录/注册/CSRF 请求且不在登录页时 `clearCsrf()` 并整页跳转 `/login?redirect=原地址`（带防抖标志），同时继续 reject 让业务代码正常报错。
+
+## 涉及文档
+PAGE_DESIGN、FUNCTION_LIST、DEVELOPMENT_PLAN、TEAM_ASSIGNMENT、AGENTS.md（自动检查表经核对无需变更）及本报告。API_DESIGN、DATABASE_DESIGN、PRD、USER_FLOW 无接口、无 DDL、无规则变化，不改。
+
+## 对应规则
+统计口径不变：成绩分布按每人 bestScore（即代表答卷最高分）10 桶聚合；未掌握错题按 masteryStatus 计数；历史最高分为本人历次提交中的最大值，仅作个人展示，不影响 Q10 的提交率/平均分/正确率计算。剩余时间提示仅客户端展示，截止判定仍以服务器首次收到新请求时间为准。401 跳转不改变后端鉴权（路由守卫只是体验优化）。
+
+## 验证结果
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+- 浏览器端到端（真实 MySQL 开发库、teacher001/student001 实际账号）：
+  - 教师概览 1 课程/3 题目/2 任务（2 已发布）/1 学生人次与库一致；学生总览 1 课程/2 次提交/1 未掌握错题/最高分 7 与库一致。
+  - 题库复制题目后列表 3→4、库中新增副本内容与原题一致（验证副本已按精确条件删除，题库恢复 3 题）；邀请码复制在自动化窗口因剪贴板权限受限走兜底提示分支，代码路径验证通过。
+  - 成绩分布直方图 10 桶逐桶计数与 bestScore 手工复算一致；逐题正确率柱状图 3 题×100% 与后端一致；统计指标 CountUp 数字与接口值一致。
+  - 作答页进度环随作答从 0% 更新至 33%（offset 数值同步变化）；任务截止时间临时延后显示正向剩余时间、恢复原值后显示「已截止」，两态均正确，截止后提交按钮仍禁用。
+  - 快速连续路由切换最终页面标题与数据正确（无旧数据闪回，竞态守卫生效）；清 Session 后受保护请求自动跳转 `/login?redirect=...`，登录后回跳原页。
+  - 跨页面过渡动画：自动化窗口为隐藏窗口（rAF 与渲染节流），过渡类 `page-leave-from/page-leave-active` 已捕获，证明 Transition 机制生效；动画完整走完属可见浏览器行为，未在隐藏窗口直接观测完成态，不据此声称可视动画已验证。计数滚动、背景位移动效同受该限制，代码路径与静态类均正常。
+- 验证产生的演示数据已清理（复制题删除、任务截止时间恢复原值），未产生其他数据变更。
+
+## 未决项
+TeacherView/StudentView 组件化拆分未纳入本轮（与课设分工 §4 强耦合，另行评估）。无新增 P1。
+
+# 界面风格改版审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：用户反馈统计页排版重复且整体 UI 偏商务，经确认实施全站「清新校园手绘风」改版（含统计页排版修复）。全部为前端样式与展示改动：无后端接口、无 DDL、无 PRD 业务规则变化。
+
+## 变更内容
+- 设计令牌与全局样式（`style.css`）：底色改暖奶油 `--rw-bg:#faf6ee`；主色提亮为 `--el-color-primary:#12a182`（含 light/dark 系列）；新增点缀色鹅黄/暖橙/珊瑚/天蓝；卡片圆角 18px、控件圆角 10px、暖色阴影；登录页暖色径向背景；侧栏改浅色渐变白→青绿、导航改胶囊形态（激活项青绿底 + 鹅黄圆点）；对话框圆角 18px。
+- 手绘装饰：新建 `StudyDoodle.vue`（24×24 手绘风 SVG：书/铅笔/星星/纸飞机/灯泡/奖杯/新芽/太阳，圆头描边 + 鹅黄点缀）；登录/注册页背景与要点图标、侧栏底部「课程·练习·复习」装饰、教师/学生工作台概览 4 卡右上角均接入。
+- 统计页排版修复（`TeacherView.vue`）：删除逐题正确率图表下方重复的文字列表（acc-row），题干截断 10 字并入柱状图横轴标签，悬停 title 查看完整题干；面板说明文案同步更新。
+- 图表配色：`BarChart.vue` 柱体渐变、`ProgressRing.vue` 进度环渐变改鹅黄→青绿。
+
+## 涉及文档
+PAGE_DESIGN 及本报告。其余文档无接口、无规则、无流程变化，不改。
+
+## 对应规则
+纯视觉与展示变更，不改变任何统计口径（逐题正确率仍取后端 questionStatistics，仅移除了前端对同一数据的重复渲染）。题干截断仅为展示效果，完整题干仍可从悬停提示与题目列表获得。
+
+## 验证结果
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+- 浏览器端到端（隐藏窗口，以 DOM 与 computed style 核对）：教师端侧栏浅色渐变、胶囊激活态、概览 4 卡手绘图标、18px 圆角、`#12a182` 主色、暖色底色全部生效；统计页重复文字列表数量为 0、逐题正确率横轴标签为题干截断文本（短题干不截断属正常）；登录/注册页装饰图标与暖色背景生效；作答页进度环渐变与题号导航圆角生效；学生端概览 4 卡手绘图标与侧栏底部装饰生效。页面动效（过渡动画、背景位移动画）受隐藏窗口 rAF 节流限制，未直接观测完成态，不据此声称可视动画已验证。
+- 未产生数据变更，无需数据清理。
+
+## 未决项
+无新增未决项。
+
+# 逐题正确率标签显示修复审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：用户反馈统计页逐题正确率图表标签显示错乱（文字残缺、互相遮挡、超出裁剪）。全部为前端展示修复：无后端接口、无 DDL、无 PRD 业务规则变化。
+
+## 变更内容
+- 根因：`BarChart.vue` 将 X 轴标签渲染为 SVG 内 `rotate(-40)` 文本，长中文题干超出 viewBox 边界被裁剪（实测左溢出 14px、右溢出 10px）且相邻标签重叠（19px/26px），SVG 按面板宽度放大后错乱加剧。
+- 修复一：非旋转形态下标签移出 SVG，改为图表下方 HTML 标签行——flex 每格与柱中心对齐、固定 12px 字号（不随图表缩放）、最多两行超出省略、`title` 悬停显示完整题干；旋转形态（成绩分布短区间标签，实测无重叠无裁剪）保持不变。`TeacherView.vue` 逐题正确率传入完整题干并关闭旋转标签；`style.css` 新增 `.bar-labels`/`.bar-label-cell` 样式。
+- 修复二（对齐）：柱体原按固定槽位从左侧排布（3 项时右侧留白 36%，标签行却按三等分均布），导致题干标签与柱体错位（实测偏移 -28/-84/-140px，宽屏成倍放大）。改为按分数比例定位——第 i 项柱体中心、柱顶数值、标签格中心均为 `宽度 × (i+0.5)/n`，任意面板宽度下严格对齐；成绩分布图（10 项时 640=10×64）位置公式等价、渲染不变。
+
+## 涉及文档
+PAGE_DESIGN 及本报告。其余文档无接口、无规则、无流程变化，不改。
+
+## 对应规则
+不改变统计口径。逐题正确率仍按 PRD Q10「代表答卷该题答对人数 / 已提交学生人数」计算；本轮仅修复展示层。
+
+## 验证结果
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+- 浏览器实测（teacher001、隐藏窗口，DOM 测量）：逐题正确率面板 3 个 HTML 标签完整显示题干（「Java 支持面向对象编程」「Java 中哪个是整数类型？」「面向对象的三大特性」），相邻标签矩形不相交、均位于面板范围内，悬停 title 含完整题干；柱值仍为 100% × 3；柱体中心、柱顶数值中心与标签格中心三者实测完全重合（偏差 0px，分数比例定位保证任意宽度一致）；成绩分布图 10 个旋转标签位置实测与修复前一致（柱体 x 步长 64 不变）。接口 `/teacher/tasks/2/statistics` 返回 100.00 × 3，与该任务代表答卷（最高分 7.00/7.00，三题全对）逐题复核一致，数据口径正确。
+- 未产生数据变更，无需清理。
+
+## 未决项
+无新增未决项。
+
+---
+
+# 题库 AI 智能出题变更审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：用户反馈题库逐题手工录入麻烦。经确认：采用 **AI 智能出题**辅助录入——大模型按主题/题型/数量/难度/分值生成题目文本，复用批量导入的解析预览与保存链（预览不写库、教师确认后入库）。大模型服务选**免费的 OpenAI 兼容服务（默认硅基流动 SiliconFlow，可配置）**；用户暂无 API 密钥，功能做成环境变量可配置，密钥缺失时给出配置指引。
+
+## 变更内容
+- 后端（零新增依赖，JDK HttpClient + Jackson）：新增 `rongwang.ai` 配置（base-url/model/api-key 均可环境变量覆盖，密钥仅经 `RONGWANG_AI_API_KEY` 注入，不进代码库与数据库）；新增 `AiProperties`、`AiChatClient` 接口、`OpenAiCompatibleChatClient`（POST {base-url}/chat/completions、Bearer 鉴权、120s 超时、错误映射统一 ApiException + 中文提示）；新增 `AiQuestionService`（密钥空 → 503 `AI_NOT_CONFIGURED`；system prompt 约束输出格式与既有导入格式一致；返回文本送既有 `questions.preview` 复用归属检查、解析与校验，不写库）；新增 `POST /teacher/courses/{id}/questions/ai-generate`（`AiGenerateRequest`：topic 必填、type 白名单、count 1–20、difficulty 可选、score 可选两位小数；权限与 CSRF 复用既有链路）。
+- 前端（零新增依赖）：`api/types.ts` 新增 `AiGenerateRequest`；题库页「批量导入」旁新增「AI 出题」入口（`/import?source=ai`）；批量导入页新增 AI 面板（主题、题型、数量、难度、分值，生成 loading 提示，请求超时 150s，成功后填入既有解析预览表格复用保存/移除/分值编辑），`source=ai` 进入自动定位聚焦，失败显示后端中文错误。
+- 数据库：**无 DDL 变更**；AI 生成的题目确认后仍写入 `rw_question`。
+
+## 涉及文档
+PRD、FUNCTION_LIST、USER_FLOW、PAGE_DESIGN、API_DESIGN、DATABASE_DESIGN、QUESTION_MODULE_REPORT、DEVELOPMENT_PLAN、TEAM_ASSIGNMENT、AGENTS.md 及本报告。
+
+## 对应规则
+题型（单选/多选/判断）与分值校验规则未变；AI 生成文本与粘贴导入共用同一解析/校验/保存链，判断题自动选项、默认分值 2/2/4、DECIMAL(8,2) 精度、整批回滚等全部沿用。AI 只负责出题文本，内容正确性由教师预览确认后入库，与批量导入职责一致；密钥不入库、不进 git。
+
+## 验证结果
+- 自动化：新增 `OpenAiCompatibleChatClientTests` 7/7（JDK 内置 HttpServer，验证请求构造与状态码映射）、`AiQuestionServiceTests` 6/6（真实 QuestionService 与解析器）、`AiQuestionWebTests` 12/12（MockMvc 鉴权/CSRF/参数/密钥门禁/错误映射），均无外部网络依赖；全量 `mvn test` 101 项 0 失败（43 项 MySQL 集成测试按环境变量门禁跳过）。
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+- 浏览器实测（teacher001，DOM 断言）：题库页出现「AI 出题」入口；导入页 AI 面板渲染且 `source=ai` 自动定位聚焦主题输入；空主题提交提示「请填写出题主题」；无密钥提交显示「未配置 AI 密钥（RONGWANG_AI_API_KEY），请先配置后再使用 AI 出题」（503 友好提示路径）；粘贴导入示例解析 3 行回归正常；控制台无 JS 错误。
+- 未产生数据变更（AI 生成只预览不写库，验证未触发保存）。
+
+## 未决项
+真实生成效果（大模型实际返回题目并入预览）依赖用户后续配置硅基流动密钥（环境变量 `RONGWANG_AI_API_KEY`），未配置前无法端到端实测；当前已验证配置门禁、解析复用与全部错误映射。AI 接口无验证码与频率限制，调用会产生外部服务成本：演示场景可接受，生产环境需补限流。
+
+---
+
+# 学生历史成绩任务名称显示变更审查记录（2026-12-03）
+
+审查日期：2026-12-03。变更：学生历史成绩表格只有任务 ID，学生无法辨认对应哪个任务。经确认：历史列表接口返回任务名称，表格新增「任务名称」列。
+
+## 变更内容
+- 后端：`SubmissionSummary` 新增 `taskTitle` 字段（record 末尾追加，不影响既有调用）；`SubmissionService.studentHistory` 在既有 `rw_submission JOIN rw_task` 查询上增选 `t.title AS task_title`；`teacherHistory` 同样联表补选，`summary()` 统一读取。无 DDL、无新接口、无统计口径变化。
+- 前端：`api/types.ts` 的 `SubmissionSummary` 增加 `taskTitle`；`StudentView.vue` 历史成绩表格新增「任务名称」列（置于任务 ID 之前，超长省略悬停查看完整名称）。
+- 测试：`SubmissionMysqlTests.deadlineAndHistoryDisclosureFollowRules` 的学生历史断言追加 `items[0].taskTitle = 正式测试`（该测试类沿用隔离库环境变量门禁）。
+
+## 涉及文档
+API_DESIGN、PAGE_DESIGN 及本报告。PRD、FUNCTION_LIST、USER_FLOW、DATABASE_DESIGN、DEVELOPMENT_PLAN 无规则、无流程、无表结构变化，不改。
+
+## 对应规则
+不改变任何业务规则与统计口径：历史列表仍按学生本人全部成功答卷倒序返回，taskTitle 仅为展示字段。
+
+## 验证结果
+- 全量 `mvn test`：101 项 0 失败、0 错误（43 项 MySQL 集成测试因未设置隔离库环境变量按门禁跳过；`SubmissionMysqlTests` 新断言已编译进测试类，待隔离库可用时执行）。
+- 前端 `npm run build`（vue-tsc + Vite）通过。
+- 真实数据验证：student001 登录后 `GET /student/submissions` 每行均含 `taskTitle`（数字电子技术作业、java练习2 等），与任务表一致；浏览器实测历史成绩表格首列为「任务名称」，三行数据任务名/ID/次数/得分/时间/操作完整渲染，控制台无 JS 错误。
+- 未产生数据变更。
+
+## 未决项
+无新增未决项。`SubmissionMysqlTests` 新增断言需在隔离测试库（`rongwang_test`）运行时才会实际执行，当前环境未启动该实例。

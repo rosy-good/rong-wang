@@ -2,6 +2,7 @@ package com.rongwang.auth.web;
 
 import com.rongwang.auth.dto.CurrentUserResponse;
 import com.rongwang.auth.dto.LoginRequest;
+import com.rongwang.auth.dto.RegisterRequest;
 import com.rongwang.auth.service.AuthService;
 import com.rongwang.auth.session.LoginUser;
 import com.rongwang.auth.session.SessionKeys;
@@ -33,13 +34,26 @@ public class AuthController {
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest) {
         LoginUser loginUser = authService.login(request.username(), request.password());
-        HttpSession oldSession = servletRequest.getSession(false);
+        establishSession(servletRequest, loginUser);
+        return ApiResponse.success(CurrentUserResponse.from(loginUser));
+    }
+
+    @PostMapping("/register")
+    public ApiResponse<CurrentUserResponse> register(
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletRequest servletRequest) {
+        LoginUser loginUser = authService.register(request);
+        establishSession(servletRequest, loginUser);
+        return ApiResponse.success(CurrentUserResponse.from(loginUser));
+    }
+
+    private void establishSession(HttpServletRequest request, LoginUser loginUser) {
+        HttpSession oldSession = request.getSession(false);
         if (oldSession != null) {
             oldSession.invalidate();
         }
-        HttpSession session = servletRequest.getSession(true);
+        HttpSession session = request.getSession(true);
         session.setAttribute(SessionKeys.LOGIN_USER, loginUser);
-        return ApiResponse.success(CurrentUserResponse.from(loginUser));
     }
 
     @GetMapping("/me")

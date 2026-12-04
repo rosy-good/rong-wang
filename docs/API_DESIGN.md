@@ -12,7 +12,8 @@
 ## 2. 账号与课程
 | 方法与路径 | 权限及功能 |
 |---|---|
-| POST /auth/login | 公共；校验预创建账号、密码和启用状态，禁用不能登录 |
+| POST /auth/login | 公共；校验账号、密码和启用状态，禁用不能登录 |
+| POST /auth/register | 公共（2026-12-03 起开放）；自助注册，正文 username、displayName、password（6-100 位）、role（TEACHER/STUDENT）；账号已存在返回 409 `USERNAME_TAKEN`，角色非法返回 400 `INVALID_ROLE`；成功创建 ACTIVE 账号（student_no 为 NULL）并直接建立 Session 返回本人身份 |
 | POST /auth/logout；GET /auth/me | 登录用户；退出、读取本人固定角色 |
 | GET、POST /teacher/courses | 教师；仅本人课程列表、创建 |
 | GET、PATCH /teacher/courses/{id} | 创建教师；详情或修改名称、介绍，不能借此写任意状态 |
@@ -22,7 +23,7 @@
 | POST /student/course-memberships | 学生；传 inviteCode，验证有效码、课程状态及本人身份，直接加入无审批 |
 | GET /student/courses/{id} | 课程成员；基本信息 |
 
-重复加入返回已有关系；归档课程邀请码无效。邀请重置与加入并发须协调，使重置完成后旧码不能成功建立新关系。不存在注册或入课审批接口。维护者通过初始化 SQL 创建、启用和禁用账号，第一版不增加管理员接口。
+重复加入返回已有关系；归档课程邀请码无效。邀请重置与加入并发须协调，使重置完成后旧码不能成功建立新关系。不存在入课审批接口。账号由维护者通过初始化 SQL 创建、启用和禁用，或由用户自助注册，第一版不增加管理员接口。
 
 ### 课程接口已实现字段（2026-11-21）
 - 列表参数 `page` 默认 1，`size` 默认 20、范围 1–100；课程按 ID 倒序，成员按入课记录 ID 升序，返回 `items`、`total`。
@@ -37,6 +38,9 @@
 | 方法与路径 | 权限及功能 |
 |---|---|
 | GET、POST /teacher/courses/{id}/questions | 创建教师；查询、新增本课程题目 |
+| POST /teacher/courses/{id}/questions/import/preview | 创建教师；粘贴题目文本解析预览，不写库，逐题返回错误与全局警告 |
+| POST /teacher/courses/{id}/questions/import | 创建教师；保存预览确认后的题目列表，任一未通过校验整批不保存 |
+| POST /teacher/courses/{id}/questions/ai-generate | 创建教师；AI 生成题目文本后复用导入解析预览，不写库 |
 | GET、PATCH /teacher/questions/{id} | 所属教师；详情、编辑原题，不能转移课程或修改已发布快照 |
 | GET、POST /teacher/courses/{id}/tasks | 所属教师；列表、新建草稿 |
 | GET、PATCH /teacher/tasks/{id} | 所属教师；详情、仅编辑草稿名称说明截止时间 |
@@ -60,6 +64,17 @@
 - 新增必填 type、stem、options、correctAnswer、score。PATCH 合并提供的非 null 字段后重新校验整个题目；省略或 null 保留原值，解析传空字符串可清空。选项和答案有依赖时必须在同一请求中一起修改。
 - 响应包含字符串 `id`、`courseId` 及六个题库字段。不允许通过正文转移 courseId 或覆盖 id；额外字段不参与更新。
 - 未登录 401，学生角色 403，不属于自己的课程/题目或不存在资源 404；题目规则错误 400 `INVALID_QUESTION`，格式错误 400。不提供删除或停用接口（Q8 待确认）。
+
+### 题库批量导入接口已实现字段（2026-12-03）
+- `POST /teacher/courses/{id}/questions/import/preview` 正文 `{"text":"…"}`：`text` 必填、最多 100000 字符。仅解析与校验、不写库；返回 `items`（按题顺序，含 1 起序号 `index`、可空 `question` 与 `errors`）与全局 `warnings`。解析后的 `question` 已按题库字段归一（判断题自动生成 A 正确/B 错误选项、缺省分值补默认 2/2/4），结构同下方新增题目正文示例（不含 id、courseId）。
+- 解析格式：每道题以【单选】【多选】【判断】（或 单选题/多选题/判断题）开头，可带“1.”序号；选项行“A. int”；答案行“答案：A”，多选“AC”或“A、C”；解析行、分值行可省略；判断题答案 正确/错误/√/×/A/B。重复答案/解析/分值行、重复选项、选项出现后的未知行、非法答案与分值记为该题 `errors`；题目标记之前的文本行进入 `warnings`；单次最多解析 100 道，超出截断并告警。
+- `POST /teacher/courses/{id}/questions/import` 正文 `{"items":[<题目对象>]}`：`items` 非空、最多 100 道，条目字段同题库写入请求。任一题目未通过校验返回 400 `IMPORT_INVALID_ITEMS`，`data` 为逐项错误数组 `[{"index":1,"message":"…"}]`（index 按 items 顺序 1 起），整批不保存；全部通过时在同一事务写入，成功 201，返回 `{"created":N}`。
+- 两个导入接口与其余题库写接口一致：仅课程所属教师可用（学生 403、他师课程 404），要求 Session 与 CSRF 令牌；预览不产生任何数据库变更。
+
+### 题库 AI 智能出题接口已实现字段（2026-12-03）
+- `POST /teacher/courses/{id}/questions/ai-generate` 正文：`topic` 必填、最多 500 字符；`type` 必填（SINGLE/MULTIPLE/JUDGMENT）；`count` 可选 1–20（缺省 5）；`difficulty` 可选 EASY/MEDIUM/HARD；`score` 可选、0.01–999999.99 最多两位小数（缺省按题型 2/2/4）。响应复用导入预览结构 `ImportPreview`（items/warnings），只解析与校验、不写库，确认后走既有 `/import` 保存。
+- 流程：服务校验密钥已配置（否则 503 `AI_NOT_CONFIGURED`）→ 以系统提示词约定输出与批量导入一致的文本格式（【单选/多选/判断】标记、选项、答案、解析、分值行），用户提示词含主题、题型、数量、难度与分值 → 调用 OpenAI 兼容接口 `POST {base-url}/chat/completions`（默认硅基流动 `https://api.siliconflow.cn/v1`、模型 `Qwen/Qwen2.5-7B-Instruct`，`RONGWANG_AI_BASE_URL`/`RONGWANG_AI_MODEL`/`RONGWANG_AI_API_KEY` 环境变量覆盖，密钥不写入代码库）→ 返回文本复用 `QuestionTextParser` 与既有预览校验生成逐题结果。
+- 错误映射：401/403→502 `AI_KEY_INVALID`；402/429→502 `AI_QUOTA_EXCEEDED`；超时/网络失败/5xx→502 `AI_TIMEOUT`/`AI_UNAVAILABLE`/`AI_SERVICE_ERROR`；空回复→502 `AI_EMPTY_RESPONSE`；未配置密钥→503 `AI_NOT_CONFIGURED`。权限与 CSRF 同其他题库写接口；无 DDL 变更。
 
 新增题目正文示例：
 ```json
@@ -113,6 +128,8 @@
 上述五个答卷接口已实现。正式提交返回本次答卷、逐题对错与分数、标准答案及解析，并返回 `bestScore` 和 `representativeSubmissionId`；首次成功 201，同键同内容重试 200。请求正文 `{"answers":[{"taskQuestionId":"123","selectedOptions":["A","C"]}]}`；遗漏某题、空数组或未提供 answers 均视为漏答。单选与判断最多选一项，多选按集合完整匹配，重复及未知选项返回 400。提交入口过滤器在请求进入时记录服务器时间；事务内先检查身份和成员、成功幂等请求，再严格比较截止时间。答卷、逐题记录和错题更新同事务。学生历史仅本人可见，教师答卷与历史仅课程创建者可见。
 
 答卷详情中的 `id`、`taskId`、`studentId`、`taskQuestionId`、`questionId` 与代表答卷 ID 均为字符串；分数均为两位小数的十进制字符串。历史列表支持可选 `courseId`、`taskId` 及 `page`、`size`。同键不同内容/任务返回 409 `IDEMPOTENCY_CONFLICT`，新请求截止返回 409 `TASK_EXPIRED`。
+
+历史列表字段补充（2026-12-03）：`GET /student/submissions` 与 `GET /teacher/tasks/{id}/submissions` 的每行摘要新增 `taskTitle`（任务名称字符串，与 `taskId` 同任务），学生历史页据此显示任务名称，便于辨认任务；其余字段与统计口径不变。
 
 ## 5. 教师统计
 GET /teacher/tasks/{id}/statistics 仅所属教师可访问，返回：

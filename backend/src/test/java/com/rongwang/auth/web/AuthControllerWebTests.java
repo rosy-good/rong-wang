@@ -101,6 +101,74 @@ class AuthControllerWebTests {
                 .andExpect(jsonPath("$.message").value("请求体格式不正确"));
     }
 
+    @Test
+    void registerCreatesAccountAndSession() throws Exception {
+        MockHttpSession session = (MockHttpSession) mockMvc.perform(post("/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"new_student","displayName":"新同学","password":"secret123","role":"STUDENT"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("OK"))
+                .andExpect(jsonPath("$.data.username").value("new_student"))
+                .andExpect(jsonPath("$.data.role").value("STUDENT"))
+                .andReturn()
+                .getRequest()
+                .getSession(false);
+
+        mockMvc.perform(get("/v1/auth/me").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.username").value("new_student"));
+    }
+
+    @Test
+    void duplicateRegisterIsRejected() throws Exception {
+        mockMvc.perform(post("/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"student001","displayName":"重复账号","password":"secret123","role":"STUDENT"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("USERNAME_TAKEN"))
+                .andExpect(jsonPath("$.message").value("该账号已被注册，请更换账号"));
+    }
+
+    @Test
+    void registerWithWeakPasswordIsRejected() throws Exception {
+        mockMvc.perform(post("/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"new_student","displayName":"新同学","password":"12345","role":"STUDENT"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("密码长度须为 6-100 位"));
+    }
+
+    @Test
+    void registerWithBlankRoleIsRejected() throws Exception {
+        mockMvc.perform(post("/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"new_student","displayName":"新同学","password":"secret123","role":""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.message").value("请选择角色"));
+    }
+
+    @Test
+    void registerWithInvalidRoleIsRejected() throws Exception {
+        mockMvc.perform(post("/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"new_student","displayName":"新同学","password":"secret123","role":"ADMIN"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_ROLE"))
+                .andExpect(jsonPath("$.message").value("角色仅支持 TEACHER 或 STUDENT"));
+    }
+
     private MockHttpSession login() throws Exception {
         return (MockHttpSession) mockMvc.perform(post("/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -123,6 +191,7 @@ class AuthControllerWebTests {
 
         @Bean
         UserAccountRepository userAccountRepository(PasswordEncoder passwordEncoder) {
+            java.util.Map<String, UserAccount> accounts = new java.util.HashMap<>();
             UserAccount account = new UserAccount();
             account.setId(7L);
             account.setUsername("student001");
@@ -131,9 +200,21 @@ class AuthControllerWebTests {
             account.setStudentNo("20260001");
             account.setRole(UserRole.STUDENT);
             account.setStatus(UserStatus.ACTIVE);
-            return username -> "student001".equals(username)
-                    ? Optional.of(account)
-                    : Optional.empty();
+            accounts.put(account.getUsername(), account);
+            return new UserAccountRepository() {
+                @Override
+                public Optional<UserAccount> findByUsername(String username) {
+                    return Optional.ofNullable(accounts.get(username));
+                }
+
+                @Override
+                public void save(UserAccount newAccount) {
+                    if (newAccount.getId() == null) {
+                        newAccount.setId(100L + accounts.size());
+                    }
+                    accounts.put(newAccount.getUsername(), newAccount);
+                }
+            };
         }
     }
 }

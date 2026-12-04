@@ -33,13 +33,12 @@ public class StatisticsService {
         BigDecimal scoreTotal=BigDecimal.ZERO;
         for(Representative representative:representatives.values()) {
             scoreTotal=scoreTotal.add(representative.score());
-            List<Map<String,Object>> answers=db.queryForList(
-                    "SELECT task_question_id,is_correct FROM rw_submission_answer WHERE submission_id=?",
-                    representative.id());
-            for(Map<String,Object> answer:answers) if(Boolean.TRUE.equals(answer.get("is_correct"))) {
-                correctTotal++; long id=((Number)answer.get("task_question_id")).longValue();
-                correctByQuestion.merge(id,1,Integer::sum);
-            }
+        }
+        // 一次取回全部代表答卷的逐题记录，避免按学生逐条查询。
+        List<Map<String,Object>> answers=answersOf(representatives.values().stream().map(Representative::id).toList());
+        for(Map<String,Object> answer:answers) if(Boolean.TRUE.equals(answer.get("is_correct"))) {
+            correctTotal++; long id=((Number)answer.get("task_question_id")).longValue();
+            correctByQuestion.merge(id,1,Integer::sum);
         }
         List<QuestionStatistic> byQuestion=questions.stream().map(q->new QuestionStatistic(
                 q.getId().toString(),correctByQuestion.getOrDefault(q.getId(),0),
@@ -59,18 +58,31 @@ public class StatisticsService {
             """,task.getCourseId(),size,((long)page-1)*size);
         Map<Long,Representative> reps=representatives(taskId,rows.stream()
                 .map(r->((Number)r.get("id")).longValue()).collect(java.util.stream.Collectors.toSet()));
+        Map<Long,Integer> submissionCounts=countsByStudent(taskId);
         List<StudentStatus> items=new ArrayList<>();
         for(Map<String,Object> row:rows) {
             long id=((Number)row.get("id")).longValue();
             Representative r=reps.get(id);
-            Integer submissions=db.queryForObject(
-                    "SELECT COUNT(*) FROM rw_submission WHERE task_id=? AND student_id=?",
-                    Integer.class,taskId,id);
+            int submissions=submissionCounts.getOrDefault(id,0);
             items.add(new StudentStatus(Long.toString(id),(String)row.get("username"),
                     (String)row.get("display_name"),(String)row.get("student_no"),submissions,
                     r==null?null:r.score().toPlainString(),r==null?null:Long.toString(r.id())));
         }
         return new PageResponse<>(items,count);
+    }
+    private List<Map<String,Object>> answersOf(List<Long> submissionIds) {
+        if(submissionIds.isEmpty()) return List.of();
+        // placeholders 由纯问号组成，真实 submissionId 值通过 PreparedStatement 参数绑定注入。
+        String placeholders=submissionIds.stream().map(i -> "?").collect(java.util.stream.Collectors.joining(","));
+        String sql="SELECT task_question_id,is_correct FROM rw_submission_answer WHERE submission_id IN (" + placeholders + ")";
+        return db.queryForList(sql, submissionIds.toArray());
+    }
+    private Map<Long,Integer> countsByStudent(long taskId) {
+        Map<Long,Integer> counts=new HashMap<>();
+        db.queryForList("SELECT student_id,COUNT(*) AS total FROM rw_submission WHERE task_id=? GROUP BY student_id",taskId)
+                .forEach(row->counts.put(((Number)row.get("student_id")).longValue(),
+                        ((Number)row.get("total")).intValue()));
+        return counts;
     }
     private Map<Long,Representative> representatives(long taskId,Set<Long> allowed) {
         Map<Long,Representative> result=new HashMap<>();
