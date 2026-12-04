@@ -133,3 +133,44 @@ dist/assets/NotFoundView-*.js                   0.50 kB │ gzip:   0.42 kB
 - [backend/.../StatisticsService.java](../backend/src/main/java/com/rongwang/statistics/service/StatisticsService.java)
 - [backend/.../MistakeService.java](../backend/src/main/java/com/rongwang/mistake/service/MistakeService.java)
 - [backend/.../GlobalExceptionHandler.java](../backend/src/main/java/com/rongwang/common/exception/GlobalExceptionHandler.java)
+
+## 9. 2026-12-04 追加优化：Element Plus 样式按需（关闭 §7 第 1 项）
+
+### 9.1 变更
+
+- [vite.config.ts](../frontend/vite.config.ts)：`ElementPlusResolver({ importStyle: false })` 改为 `importStyle: 'css'`，让每个被模板解析到的组件同时引入自身样式（各自已包含 `base/style/css` 与依赖组件样式）。
+- [main.ts](../frontend/src/main.ts)：移除全量 `element-plus/dist/index.css`；改为显式引入程序化调用所需的三份样式：
+  `element-plus/es/components/loading/style/css`（`v-loading` 指令）、`message/style/css`（`ElMessage`）、`message-box/style/css`（`ElMessageBox`）。
+
+原因：程序化调用（`ElMessage`/`ElMessageBox`/`ElLoading.directive`）不经模板解析，`importStyle: 'css'` 不会为它们注入样式，必须显式引入，否则弹层会无样式。
+
+### 9.2 产物对比
+
+| 维度 | 优化前 | 优化后 | 变化 |
+|---|---|---|---|
+| 首屏 CSS（raw / gzip） | 379.44 kB / 52.46 kB（单个 index.css） | 94.40 kB / 15.92 kB（`css-*.css` 63.58 kB + `index-*.css` 33.08 kB） | -75.1% / -69.7% |
+| 全量 CSS（raw / gzip） | 379.44 kB / 52.46 kB | 141.65 kB / 21.48 kB（按路由分块懒加载） | -62.7% / -59.0% |
+
+登录页首屏只加载入口 HTML 链接的两份样式；`StudentView`/`TeacherView`/分页等样式随路由分块按需加载。
+
+### 9.3 验证
+
+| 验证 | 方式 | 结果 |
+|---|---|---|
+| 类型检查与构建 | `npm run build`（`vue-tsc -b` + `vite build`） | 通过 |
+| 样式覆盖（静态） | 提取模板中全部 `el-*` 标签（20 个），在 `dist/assets/*.css` 中核对选择器 | 19 个命中；`el-option` 无自身样式（由 `.el-select-dropdown__item` 承载，已命中）。`.el-message`、`.el-message-box`、`.el-loading-mask`、`.el-popper`、`.el-overlay-dialog`、`.el-select-dropdown__item` 均命中 |
+| 登录页（浏览器实测） | 构建产物 `vite preview` + 真实浏览器读取计算样式 | `.el-button--primary` 背景 `rgb(18,161,130)`、圆角 10px；`.el-input__wrapper` 内阴影描边与内边距正常；表单标签字号 14px |
+| 教师工作台与课程页 | 同上 | `.el-table` 表头底色/字重/下边框、`.el-table__empty-text` 颜色、`.el-button` 圆角均与优化前一致 |
+| 题库页 | 同上 | 表格 3 行数据、题型下拉、搜索框、分页渲染正常 |
+| `ElMessage`（程序化） | 空文本点击「解析预览」触发 `ElMessage.warning` | 元素存在且样式生效：背景 `rgb(253,246,236)`、内边距 11px 15px、`position: fixed`、圆角 10px |
+| `ElMessageBox`（程序化） | 点击「重置邀请码」触发确认框后取消 | 宽度 420px、白底、阴影、标题 18px、遮罩 `rgba(0,0,0,0.5)`、按钮齐全 |
+
+未覆盖：学生作答页（`el-radio-group`/`el-checkbox-group`）本次未做浏览器实测，仅由静态样式覆盖确认其 CSS 已随 `StudentView` 分块产出。
+
+### 9.4 注意事项
+
+1. 新增程序化调用的 Element Plus 组件（如 `ElNotification`、`ElDrawer` 的服务式用法）时，必须在 `main.ts` 显式引入对应 `element-plus/es/components/<name>/style/css`，否则无样式。
+2. 模板中直接写 `el-*` 的组件由解析器自动带样式，无需额外处理。
+3. 确认框按钮文案为 Element Plus 默认英文（Cancel / OK），属既有行为（项目未配置中文语言包），与本次样式改动无关。
+4. 本次未改动业务规则、接口契约与页面结构；后端未改动。
+
