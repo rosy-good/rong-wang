@@ -130,14 +130,19 @@ public class SubmissionService {
     public PageResponse<SubmissionSummary> studentHistory(LoginUser user,Long courseId,Long taskId,int page,int size) {
         requireStudent(user);
         long offset=offset(page,size);
-        String sql="""
-            FROM rw_submission s JOIN rw_task t ON t.id=s.task_id
-            WHERE s.student_id=? AND (? IS NULL OR t.course_id=?) AND (? IS NULL OR s.task_id=?)
-            """;
-        Object[] args={user.id(),courseId,courseId,taskId,taskId};
-        long count=db.queryForObject("SELECT COUNT(*) "+sql,Long.class,args);
-        List<SubmissionSummary> rows=db.query("SELECT s.*, t.title AS task_title "+sql+" ORDER BY s.id DESC LIMIT ? OFFSET ?",
-                (rs,n)->summary(rs),user.id(),courseId,courseId,taskId,taskId,size,offset);
+        // 可选条件按需拼接：仅在参数非空时追加 AND 子句，避免 (? IS NULL OR ...) 让 course_id 与
+        // task_id 索引失效。拼接内容只有固定 SQL 片段，真实值一律经占位符参数绑定。
+        StringBuilder where=new StringBuilder(
+                " FROM rw_submission s JOIN rw_task t ON t.id=s.task_id WHERE s.student_id=?");
+        List<Object> args=new ArrayList<>();
+        args.add(user.id());
+        if(courseId!=null) { where.append(" AND t.course_id=?"); args.add(courseId); }
+        if(taskId!=null) { where.append(" AND s.task_id=?"); args.add(taskId); }
+        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,args.toArray());
+        List<Object> pageArgs=new ArrayList<>(args);
+        pageArgs.add(size); pageArgs.add(offset);
+        List<SubmissionSummary> rows=db.query("SELECT s.*, t.title AS task_title "+where+
+                " ORDER BY s.id DESC LIMIT ? OFFSET ?",(rs,n)->summary(rs),pageArgs.toArray());
         return new PageResponse<>(rows,count);
     }
     public PageResponse<SubmissionSummary> teacherHistory(LoginUser user,long taskId,int page,int size) {

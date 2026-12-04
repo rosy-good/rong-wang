@@ -37,13 +37,19 @@ public class MistakeService {
     public PageResponse<MistakeView> list(LoginUser user,Long courseId,String status,int page,int size) {
         student(user); long offset=offset(page,size);
         if(status!=null && !Set.of("MASTERED","UNMASTERED").contains(status)) throw invalid("掌握状态不正确");
-        String sql="""
-            FROM rw_mistake m JOIN rw_question q ON q.id=m.question_id
-            WHERE m.student_id=? AND (? IS NULL OR q.course_id=?) AND (? IS NULL OR m.mastery_status=?)
-            """;
-        long count=db.queryForObject("SELECT COUNT(*) "+sql,Long.class,user.id(),courseId,courseId,status,status);
-        List<MistakeView> rows=db.query("SELECT m.*,q.course_id "+sql+" ORDER BY m.last_wrong_at DESC,m.id DESC LIMIT ? OFFSET ?",
-                (rs,n)->view(rs),user.id(),courseId,courseId,status,status,size,offset);
+        // 可选条件按需拼接：仅在参数非空时追加 AND 子句，避免 (? IS NULL OR ...) 让 course_id 与
+        // mastery_status 索引失效。拼接内容只有固定 SQL 片段，真实值一律经占位符参数绑定。
+        StringBuilder where=new StringBuilder(
+                " FROM rw_mistake m JOIN rw_question q ON q.id=m.question_id WHERE m.student_id=?");
+        List<Object> args=new ArrayList<>();
+        args.add(user.id());
+        if(courseId!=null) { where.append(" AND q.course_id=?"); args.add(courseId); }
+        if(status!=null) { where.append(" AND m.mastery_status=?"); args.add(status); }
+        long count=db.queryForObject("SELECT COUNT(*)"+where,Long.class,args.toArray());
+        List<Object> pageArgs=new ArrayList<>(args);
+        pageArgs.add(size); pageArgs.add(offset);
+        List<MistakeView> rows=db.query("SELECT m.*,q.course_id "+where+
+                " ORDER BY m.last_wrong_at DESC,m.id DESC LIMIT ? OFFSET ?",(rs,n)->view(rs),pageArgs.toArray());
         return new PageResponse<>(rows,count);
     }
     public MistakeDetail detail(LoginUser user,long id) {

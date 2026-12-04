@@ -174,3 +174,30 @@ dist/assets/NotFoundView-*.js                   0.50 kB │ gzip:   0.42 kB
 3. 确认框按钮文案为 Element Plus 默认英文（Cancel / OK），属既有行为（项目未配置中文语言包），与本次样式改动无关。
 4. 本次未改动业务规则、接口契约与页面结构；后端未改动。
 
+## 10. 2026-12-04 追加优化：错题与提交列表改动态 SQL（关闭 §7 第 4 项）
+
+### 10.1 变更
+
+- [MistakeService.list](../backend/src/main/java/com/rongwang/mistake/service/MistakeService.java)：`courseId`、`status` 两个可选条件由 `(? IS NULL OR col=?)` 改为「参数非空才追加 `AND col=?`」。
+- [SubmissionService.studentHistory](../backend/src/main/java/com/rongwang/submission/service/SubmissionService.java)：`courseId`、`taskId` 同样改为动态追加。
+
+拼接内容只有固定 SQL 片段（`FROM … WHERE student_id=?` 与 `AND col=?`），真实值一律经 `?` 占位符绑定，未引入字符串拼接注入面。查询次数、返回字段、排序与分页上限（`size ≤ 100`）均未改变。
+
+### 10.2 验证
+
+| 验证 | 方式 | 结果 |
+|---|---|---|
+| 编译与自动化测试 | `mvn test` | 101 项通过、0 失败、43 项跳过，与基线一致 |
+| 错题列表结果等价 | 在 `rongwang_dev` 真实数据上分别执行旧/新 SQL，对比 `COUNT(*)` 与按 `last_wrong_at DESC, id DESC` 排序后的 id 列表 | 4 组参数组合（courseId×status：全空 / 仅 courseId / 仅 status / 两者）全部一致：7=7、2=2、6=6、1=1，id 顺序一致 |
+| 提交历史结果等价 | 同上，排序 `id DESC` | 4 组组合全部一致：3=3、2=2、2=2、2=2，id 顺序一致 |
+| 执行计划 | `EXPLAIN`，参数用会话变量传入（避免常量折叠失真） | **当前数据量下新旧计划相同**：均走 `idx_rw_mistake_student_status` / `uk_rw_submission_attempt`；旧写法在提交查询上多一步 `Using where` 过滤。未观察到计划改善 |
+
+结论：本次改动在本机当前数据量（错题 7 行、提交 3 行）下**没有可测量的性能收益**，属于结构性修正——去掉非 sargable 谓词后，可选列（`course_id`/`task_id`/`mastery_status`）在数据量增长时具备被索引利用的条件。收益需在数据量增长后复测确认。
+
+### 10.3 注意事项
+
+1. MySQL 集成测试（Course 14、Question 8、QuestionImport 7、Task 6、Submission 8，共 43 项）因本机 `rongwang` 账号没有 `rongwang_test` 访问权限而跳过，本次未执行；等价性由真实开发库手工对比验证。
+2. 新增可选过滤条件时沿用同一写法：固定片段拼接 + 占位符绑定，不要回退到 `(? IS NULL OR …)`。
+3. 未改动接口路径、请求参数与响应字段，前端无需调整。
+
+
